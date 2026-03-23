@@ -161,6 +161,15 @@ class BiometricData(BaseModel):
     timestamp: str
     event_type: str = "check_in"  # check_in, check_out
 
+class AttendanceToggle(BaseModel):
+    student_id: str
+    date: str
+    is_present: bool
+
+class BulkAttendanceUpdate(BaseModel):
+    date: str
+    attendance_list: List[AttendanceToggle]
+
 class MessMenuBase(BaseModel):
     model_config = ConfigDict(extra="ignore")
     day: str  # monday, tuesday, etc.
@@ -578,6 +587,167 @@ async def attendance_report(date: Optional[str] = None, current_user: dict = Dep
         "absent": absent,
         "on_leave": on_leave,
         "attendance_percentage": round((present / total_students * 100) if total_students > 0 else 0, 2)
+    }
+
+# ============== ENHANCED ATTENDANCE ROUTES ==============
+
+@api_router.get("/attendance/daily/{date}")
+async def get_daily_attendance(date: str, current_user: dict = Depends(get_current_user)):
+    """Get all students with their attendance status for a specific date"""
+    # Get all active students
+    students = await db.students.find({"is_active": True}, {"_id": 0}).to_list(1000)
+    
+    # Get attendance records for the date
+    attendance_records = await db.attendance.find({"date": date}, {"_id": 0}).to_list(1000)
+    attendance_map = {a["student_id"]: a for a in attendance_records}
+    
+    # Combine students with attendance status
+    result = []
+    for student in students:
+        attendance = attendance_map.get(student["id"])
+        result.append({
+            "student_id": student["id"],
+            "student_name": student["name"],
+            "email": student["email"],
+            "mobile": student["mobile"],
+            "room_id": student.get("room_id"),
+            "is_present": attendance["status"] == "present" if attendance else False,
+            "check_in_time": attendance.get("check_in_time") if attendance else None,
+            "check_out_time": attendance.get("check_out_time") if attendance else None,
+            "attendance_id": attendance.get("id") if attendance else None
+        })
+    
+    return result
+
+@api_router.post("/attendance/toggle")
+async def toggle_attendance(data: AttendanceToggle, current_user: dict = Depends(require_admin)):
+    """Toggle a single student's attendance for a specific date"""
+    existing = await db.attendance.find_one({"student_id": data.student_id, "date": data.date}, {"_id": 0})
+    
+    current_time = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    
+    if existing:
+        # Update existing record
+        new_status = "present" if data.is_present else "absent"
+        update_data = {"status": new_status}
+        if data.is_present and not existing.get("check_in_time"):
+            update_data["check_in_time"] = current_time
+        await db.attendance.update_one(
+            {"id": existing["id"]},
+            {"$set": update_data}
+        )
+        return {"message": f"Attendance updated to {new_status}", "attendance_id": existing["id"]}
+    else:
+        # Create new record
+        status = "present" if data.is_present else "absent"
+        attendance = Attendance(
+            student_id=data.student_id,
+            date=data.date,
+            status=status,
+            check_in_time=current_time if data.is_present else None
+        )
+        attendance_dict = attendance.model_dump()
+        attendance_dict["created_at"] = attendance_dict["created_at"].isoformat()
+        await db.attendance.insert_one(attendance_dict)
+        return {"message": f"Attendance recorded as {status}", "attendance_id": attendance.id}
+
+@api_router.post("/attendance/bulk")
+async def bulk_update_attendance(data: BulkAttendanceUpdate, current_user: dict = Depends(require_admin)):
+    """Update attendance for multiple students at once"""
+    updated = 0
+    created = 0
+    current_time = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    
+    for item in data.attendance_list:
+        existing = await db.attendance.find_one(
+            {"student_id": item.student_id, "date": data.date}, 
+            {"_id": 0}
+        )
+        
+        status = "present" if item.is_present else "absent"
+        
+        if existing:
+            await db.attendance.update_one(
+                {"id": existing["id"]},
+                {"$set": {"status": status}}
+            )
+            updated += 1
+        else:
+            attendance = Attendance(
+                student_id=item.student_id,
+                date=data.date,
+                status=status,
+                check_in_time=current_time if item.is_present else None
+            )
+            attendance_dict = attendance.model_dump()
+            attendance_dict["created_at"] = attendance_dict["created_at"].isoformat()
+            await db.attendance.insert_one(attendance_dict)
+            created += 1
+    
+    return {"message": f"Bulk update complete", "updated": updated, "created": created}
+
+@api_router.get("/attendance/student/{student_id}/monthly")
+async def get_student_monthly_attendance(
+    student_id: str, 
+    year: int, 
+    month: int, 
+    current_user: dict = Depends(get_current_user)
+):
+    """Get a student's attendance for an entire month (calendar view data)"""
+    # Verify student exists
+    student = await db.students.find_one({"id": student_id}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    
+    # Build date range for the month
+    import calendar
+    _, last_day = calendar.monthrange(year, month)
+    start_date = f"{year}-{month:02d}-01"
+    end_date = f"{year}-{month:02d}-{last_day:02d}"
+    
+    # Get all attendance records for this student in the month
+    attendance_records = await db.attendance.find({
+        "student_id": student_id,
+        "date": {"$gte": start_date, "$lte": end_date}
+    }, {"_id": 0}).to_list(31)
+    
+    # Create a map of date -> attendance
+    attendance_map = {a["date"]: a for a in attendance_records}
+    
+    # Build calendar data
+    calendar_data = []
+    for day in range(1, last_day + 1):
+        date_str = f"{year}-{month:02d}-{day:02d}"
+        attendance = attendance_map.get(date_str)
+        calendar_data.append({
+            "date": date_str,
+            "day": day,
+            "status": attendance.get("status") if attendance else None,
+            "check_in_time": attendance.get("check_in_time") if attendance else None,
+            "check_out_time": attendance.get("check_out_time") if attendance else None
+        })
+    
+    # Calculate summary
+    present_days = len([a for a in attendance_records if a["status"] == "present"])
+    absent_days = len([a for a in attendance_records if a["status"] == "absent"])
+    leave_days = len([a for a in attendance_records if a["status"] == "leave"])
+    
+    return {
+        "student": {
+            "id": student["id"],
+            "name": student["name"],
+            "email": student["email"]
+        },
+        "year": year,
+        "month": month,
+        "calendar": calendar_data,
+        "summary": {
+            "total_days": last_day,
+            "present": present_days,
+            "absent": absent_days,
+            "on_leave": leave_days,
+            "attendance_percentage": round((present_days / last_day * 100) if last_day > 0 else 0, 2)
+        }
     }
 
 # ============== MESS MENU ROUTES ==============

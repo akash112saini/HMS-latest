@@ -88,6 +88,12 @@ export const attendanceAPI = {
   create: (data) => api.post('/attendance', data),
   biometric: (data) => api.post('/attendance/biometric', data),
   getReport: (date) => api.get('/attendance/report', { params: { date } }),
+  // Enhanced attendance endpoints
+  getDaily: (date) => api.get(`/attendance/daily/${date}`),
+  toggle: (data) => api.post('/attendance/toggle', data),
+  bulkUpdate: (data) => api.post('/attendance/bulk', data),
+  getStudentMonthly: (studentId, year, month) => 
+    api.get(`/attendance/student/${studentId}/monthly`, { params: { year, month } }),
 };
 
 // Mess Menu API
