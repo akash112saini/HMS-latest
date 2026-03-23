@@ -33,6 +33,7 @@ const navItems = [
   { path: '/attendance', label: 'Attendance', icon: Calendar },
   { path: '/mess-menu', label: 'Mess Menu', icon: ForkKnife },
   { path: '/leaves', label: 'Leaves', icon: ClipboardText },
+  { path: '/payments', label: 'Payments', icon: CurrencyInr },
   { path: '/buildings', label: 'Buildings', icon: Buildings },
 ];
 

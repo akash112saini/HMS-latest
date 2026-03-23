@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 
 class HMSAPITester:
-    def __init__(self, base_url: str = "https://dorm-system-3.preview.emergentagent.com"):
+    def __init__(self, base_url: str = "https://hostel-mgmt-hub.preview.emergentagent.com"):
         self.base_url = base_url
         self.admin_token = None
         self.student_token = None

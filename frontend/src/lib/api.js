@@ -136,6 +136,15 @@ export const studentDashboardAPI = {
   markAttendance: (data) => api.post('/student/attendance/mark', data),
   getLeaves: () => api.get('/student/leaves'),
   createLeave: (data) => api.post('/student/leaves', data),
+  getPayments: () => api.get('/student/payments'),
+};
+
+// Payment Management API (Admin)
+export const paymentsAPI = {
+  getDashboard: () => api.get('/payments/dashboard'),
+  getStudentHistory: (studentId) => api.get(`/payments/student/${studentId}/history`),
+  getArchive: (params) => api.get('/payments/archive', { params }),
+  recordPayment: (data) => api.post('/payments/record', data),
 };
 
 export default api;

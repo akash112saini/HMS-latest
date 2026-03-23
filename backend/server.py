@@ -34,7 +34,7 @@ JWT_EXPIRATION_HOURS = 24
 EMAIL_SENDER = os.environ.get('EMAIL_SENDER', 'akash109saini@gmail.com')
 EMAIL_APP_PASSWORD = os.environ.get('EMAIL_APP_PASSWORD', 'ijra owin nuew snjb')
 HOSTEL_NAME = os.environ.get('HOSTEL_NAME', 'HMS Hostel')
-APP_URL = os.environ.get('APP_URL', 'https://dorm-system-3.preview.emergentagent.com')
+APP_URL = os.environ.get('APP_URL', 'https://hostel-mgmt-hub.preview.emergentagent.com')
 
 # Create the main app
 app = FastAPI(title="Hostel Management System API")
@@ -76,7 +76,8 @@ class StudentBase(BaseModel):
     aadhar_number: Optional[str] = None
     college_id: Optional[str] = None
     room_id: Optional[str] = None
-    admission_date: Optional[str] = None
+    admission_date: Optional[str] = None  # Registration date - determines monthly due date
+    monthly_fee: Optional[float] = 5000.0  # Default monthly hostel fee
 
 class StudentCreate(StudentBase):
     pass
@@ -86,6 +87,7 @@ class Student(StudentBase):
     user_id: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     is_active: bool = True
+    registration_day: Optional[int] = None  # Day of month for due date (1-31)
 
 class BuildingBase(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -216,20 +218,34 @@ class Leave(LeaveBase):
     admin_remarks: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-# Payment/Transaction Model
+# Payment/Transaction Model - Enhanced with Monthly Tracking
 class PaymentBase(BaseModel):
     model_config = ConfigDict(extra="ignore")
     student_id: str
-    fee_id: str
     amount: float
     payment_method: str = "cash"  # cash, upi, bank_transfer, card
     transaction_id: Optional[str] = None
     remarks: Optional[str] = None
+    fee_id: Optional[str] = None
+
+class PaymentCreate(PaymentBase):
+    for_month: int  # 1-12
+    for_year: int   # e.g., 2026
 
 class Payment(PaymentBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    for_month: int = Field(default_factory=lambda: datetime.now(timezone.utc).month)
+    for_year: int = Field(default_factory=lambda: datetime.now(timezone.utc).year)
     payment_date: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     status: str = "completed"  # completed, pending, failed
+
+class MonthlyPaymentRecord(BaseModel):
+    student_id: str
+    amount: float
+    for_month: int
+    for_year: int
+    payment_method: str = "cash"
+    remarks: Optional[str] = None
 
 # Change Password Model
 class ChangePasswordRequest(BaseModel):
@@ -290,6 +306,95 @@ async def require_admin(current_user: dict = Depends(get_current_user)):
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+# ============== PAYMENT STATUS CALCULATION ==============
+
+import calendar
+
+def get_registration_day(student: dict) -> int:
+    """Extract the day of month from student's registration/admission date"""
+    admission_date = student.get("admission_date")
+    if admission_date:
+        try:
+            # Parse date string (YYYY-MM-DD format)
+            date_obj = datetime.strptime(admission_date, "%Y-%m-%d")
+            return date_obj.day
+        except ValueError:
+            pass
+    
+    # If no admission date, use created_at
+    created_at = student.get("created_at")
+    if created_at:
+        if isinstance(created_at, str):
+            try:
+                date_obj = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+                return date_obj.day
+            except ValueError:
+                pass
+        elif isinstance(created_at, datetime):
+            return created_at.day
+    
+    # Default to 1st of month
+    return 1
+
+def calculate_payment_status(student: dict, payment_exists: bool, current_date: datetime = None) -> dict:
+    """
+    Calculate payment status based on registration day logic.
+    Returns: {status: 'overdue'|'upcoming'|'paid', days_until_due: int, due_day: int}
+    """
+    if current_date is None:
+        current_date = datetime.now(timezone.utc)
+    
+    current_day = current_date.day
+    current_month = current_date.month
+    current_year = current_date.year
+    
+    # Get the registration day (due day)
+    due_day = student.get("registration_day") or get_registration_day(student)
+    
+    # Handle months with fewer days (e.g., February)
+    _, last_day_of_month = calendar.monthrange(current_year, current_month)
+    if due_day > last_day_of_month:
+        due_day = last_day_of_month
+    
+    # If payment exists for current month, status is PAID
+    if payment_exists:
+        return {
+            "status": "paid",
+            "days_until_due": 0,
+            "due_day": due_day,
+            "message": "Payment completed for this month"
+        }
+    
+    # Calculate days until due
+    if current_day < due_day:
+        days_until_due = due_day - current_day
+    elif current_day == due_day:
+        days_until_due = 0
+    else:
+        # Already past due day
+        days_until_due = -(current_day - due_day)
+    
+    # Determine status
+    if days_until_due < 0 or current_day >= due_day:
+        # OVERDUE: Due date is today or has passed
+        status = "overdue"
+        message = f"Payment overdue by {abs(days_until_due)} days" if days_until_due < 0 else "Payment due today"
+    elif days_until_due <= 5:
+        # UPCOMING: Due date within next 5 days
+        status = "upcoming"
+        message = f"Payment due in {days_until_due} days"
+    else:
+        # Future due date (more than 5 days away)
+        status = "upcoming"
+        message = f"Payment due in {days_until_due} days"
+    
+    return {
+        "status": status,
+        "days_until_due": days_until_due,
+        "due_day": due_day,
+        "message": message
+    }
 
 # ============== EMAIL FUNCTIONS ==============
 
@@ -752,6 +857,304 @@ async def get_fee_dues(current_user: dict = Depends(get_current_user)):
         "total_pending": total_pending,
         "total_overdue": total_overdue,
         "fees": pending_fees
+    }
+
+# ============== PAYMENT MANAGEMENT ROUTES (Monthly Tracking) ==============
+
+@api_router.get("/payments/dashboard")
+async def get_payment_dashboard(current_user: dict = Depends(require_admin)):
+    """
+    Admin Payment Dashboard - Shows all students with their payment status for current month.
+    Color-coded: Red (Overdue), Yellow (Upcoming), Green (Paid)
+    """
+    current_date = datetime.now(timezone.utc)
+    current_month = current_date.month
+    current_year = current_date.year
+    
+    # Get all active students
+    students = await db.students.find({"is_active": True}, {"_id": 0}).to_list(1000)
+    
+    # Get all payments for current month
+    current_month_payments = await db.payments.find({
+        "for_month": current_month,
+        "for_year": current_year,
+        "status": "completed"
+    }, {"_id": 0}).to_list(1000)
+    
+    # Create a set of student IDs who have paid
+    paid_student_ids = {p["student_id"] for p in current_month_payments}
+    
+    # Build payment status list
+    payment_status_list = []
+    overdue_count = 0
+    upcoming_count = 0
+    paid_count = 0
+    total_expected = 0
+    total_collected = 0
+    
+    for student in students:
+        has_paid = student["id"] in paid_student_ids
+        status_info = calculate_payment_status(student, has_paid, current_date)
+        
+        # Get monthly fee amount
+        monthly_fee = student.get("monthly_fee", 5000.0)
+        total_expected += monthly_fee
+        
+        # Get payment record if exists
+        payment_record = next((p for p in current_month_payments if p["student_id"] == student["id"]), None)
+        
+        if has_paid and payment_record:
+            total_collected += payment_record["amount"]
+            paid_count += 1
+        elif status_info["status"] == "overdue":
+            overdue_count += 1
+        else:
+            upcoming_count += 1
+        
+        # Get room info
+        room = None
+        if student.get("room_id"):
+            room = await db.rooms.find_one({"id": student["room_id"]}, {"_id": 0})
+        
+        payment_status_list.append({
+            "student_id": student["id"],
+            "student_name": student["name"],
+            "email": student["email"],
+            "mobile": student["mobile"],
+            "room_number": room["room_number"] if room else None,
+            "registration_date": student.get("admission_date") or student.get("created_at", "")[:10] if isinstance(student.get("created_at"), str) else "",
+            "due_day": status_info["due_day"],
+            "monthly_fee": monthly_fee,
+            "status": status_info["status"],
+            "days_until_due": status_info["days_until_due"],
+            "status_message": status_info["message"],
+            "payment_date": payment_record["payment_date"] if payment_record else None,
+            "amount_paid": payment_record["amount"] if payment_record else None,
+            "payment_method": payment_record.get("payment_method") if payment_record else None
+        })
+    
+    # Sort by status priority: overdue first, then upcoming, then paid
+    status_order = {"overdue": 0, "upcoming": 1, "paid": 2}
+    payment_status_list.sort(key=lambda x: (status_order.get(x["status"], 3), x.get("days_until_due", 0)))
+    
+    return {
+        "current_month": current_month,
+        "current_year": current_year,
+        "month_name": calendar.month_name[current_month],
+        "summary": {
+            "total_students": len(students),
+            "overdue": overdue_count,
+            "upcoming": upcoming_count,
+            "paid": paid_count,
+            "total_expected": total_expected,
+            "total_collected": total_collected,
+            "collection_rate": round((paid_count / len(students) * 100) if students else 0, 2)
+        },
+        "students": payment_status_list
+    }
+
+@api_router.get("/payments/student/{student_id}/history")
+async def get_student_payment_history(student_id: str, current_user: dict = Depends(get_current_user)):
+    """Get complete payment history for a student (drill-down view)"""
+    student = await db.students.find_one({"id": student_id}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    
+    # Get all payments for this student
+    payments = await db.payments.find({"student_id": student_id}, {"_id": 0}).sort("payment_date", -1).to_list(1000)
+    
+    # Group payments by year
+    payments_by_year = {}
+    for payment in payments:
+        year = payment.get("for_year", datetime.now().year)
+        if year not in payments_by_year:
+            payments_by_year[year] = []
+        payments_by_year[year].append(payment)
+    
+    # Calculate totals
+    total_paid = sum(p["amount"] for p in payments if p["status"] == "completed")
+    
+    # Get current status
+    current_date = datetime.now(timezone.utc)
+    current_month_payment = await db.payments.find_one({
+        "student_id": student_id,
+        "for_month": current_date.month,
+        "for_year": current_date.year,
+        "status": "completed"
+    }, {"_id": 0})
+    
+    status_info = calculate_payment_status(student, current_month_payment is not None, current_date)
+    
+    return {
+        "student": {
+            "id": student["id"],
+            "name": student["name"],
+            "email": student["email"],
+            "registration_date": student.get("admission_date"),
+            "due_day": status_info["due_day"],
+            "monthly_fee": student.get("monthly_fee", 5000.0)
+        },
+        "current_status": status_info,
+        "total_paid": total_paid,
+        "payment_count": len(payments),
+        "payments": payments,
+        "payments_by_year": payments_by_year
+    }
+
+@api_router.get("/payments/archive")
+async def get_payments_archive(
+    year: Optional[int] = None, 
+    month: Optional[int] = None,
+    current_user: dict = Depends(require_admin)
+):
+    """Get archived payments with optional year/month filter"""
+    query = {}
+    if year:
+        query["for_year"] = year
+    if month:
+        query["for_month"] = month
+    
+    payments = await db.payments.find(query, {"_id": 0}).sort("payment_date", -1).to_list(5000)
+    
+    # Get student names
+    student_ids = list(set(p["student_id"] for p in payments))
+    students = await db.students.find({"id": {"$in": student_ids}}, {"_id": 0}).to_list(len(student_ids))
+    student_map = {s["id"]: s for s in students}
+    
+    # Enrich payments with student info
+    for payment in payments:
+        student = student_map.get(payment["student_id"], {})
+        payment["student_name"] = student.get("name", "Unknown")
+        payment["student_email"] = student.get("email", "")
+    
+    # Group by month/year for summary
+    monthly_summary = {}
+    for p in payments:
+        key = f"{p['for_year']}-{p['for_month']:02d}"
+        if key not in monthly_summary:
+            monthly_summary[key] = {"count": 0, "total": 0}
+        monthly_summary[key]["count"] += 1
+        monthly_summary[key]["total"] += p["amount"]
+    
+    return {
+        "total_payments": len(payments),
+        "total_amount": sum(p["amount"] for p in payments),
+        "monthly_summary": monthly_summary,
+        "payments": payments
+    }
+
+@api_router.post("/payments/record")
+async def record_payment(payment_data: MonthlyPaymentRecord, current_user: dict = Depends(require_admin)):
+    """Record a monthly payment for a student"""
+    # Verify student exists
+    student = await db.students.find_one({"id": payment_data.student_id}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    
+    # Check if payment already exists for this month
+    existing = await db.payments.find_one({
+        "student_id": payment_data.student_id,
+        "for_month": payment_data.for_month,
+        "for_year": payment_data.for_year,
+        "status": "completed"
+    }, {"_id": 0})
+    
+    if existing:
+        raise HTTPException(status_code=400, detail="Payment already recorded for this month")
+    
+    # Create payment record
+    payment = Payment(
+        student_id=payment_data.student_id,
+        amount=payment_data.amount,
+        for_month=payment_data.for_month,
+        for_year=payment_data.for_year,
+        payment_method=payment_data.payment_method,
+        remarks=payment_data.remarks,
+        transaction_id=f"TXN{datetime.now().strftime('%Y%m%d%H%M%S')}{student['id'][:8]}"
+    )
+    payment_dict = payment.model_dump()
+    payment_dict["payment_date"] = payment_dict["payment_date"].isoformat()
+    
+    await db.payments.insert_one(payment_dict)
+    
+    # Send notification
+    notification = Notification(
+        recipient_type="student",
+        recipient_id=student["id"],
+        message=f"Payment of ₹{payment_data.amount} received for {calendar.month_name[payment_data.for_month]} {payment_data.for_year}. Thank you!",
+        notification_type="payment"
+    )
+    notif_dict = notification.model_dump()
+    notif_dict["created_at"] = notif_dict["created_at"].isoformat()
+    await db.notifications.insert_one(notif_dict)
+    
+    return {"message": "Payment recorded successfully", "payment": payment_dict}
+
+# ============== STUDENT PAYMENT VIEW ==============
+
+@api_router.get("/student/payments")
+async def get_student_payment_view(current_user: dict = Depends(get_current_user)):
+    """Student's read-only view of their payment status and history"""
+    student = await db.students.find_one({"email": current_user["email"]}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    
+    current_date = datetime.now(timezone.utc)
+    current_month = current_date.month
+    current_year = current_date.year
+    
+    # Get current month payment
+    current_month_payment = await db.payments.find_one({
+        "student_id": student["id"],
+        "for_month": current_month,
+        "for_year": current_year,
+        "status": "completed"
+    }, {"_id": 0})
+    
+    # Calculate status
+    status_info = calculate_payment_status(student, current_month_payment is not None, current_date)
+    
+    # Get payment history
+    payments = await db.payments.find({"student_id": student["id"]}, {"_id": 0}).sort("payment_date", -1).to_list(100)
+    
+    # Calculate next due date
+    due_day = status_info["due_day"]
+    if current_month_payment or current_date.day > due_day:
+        # Next due is next month
+        next_month = current_month + 1 if current_month < 12 else 1
+        next_year = current_year if current_month < 12 else current_year + 1
+        _, last_day = calendar.monthrange(next_year, next_month)
+        actual_due_day = min(due_day, last_day)
+        next_due_date = f"{next_year}-{next_month:02d}-{actual_due_day:02d}"
+        days_remaining = (datetime.strptime(next_due_date, "%Y-%m-%d") - current_date.replace(tzinfo=None)).days
+    else:
+        # Due this month
+        _, last_day = calendar.monthrange(current_year, current_month)
+        actual_due_day = min(due_day, last_day)
+        next_due_date = f"{current_year}-{current_month:02d}-{actual_due_day:02d}"
+        days_remaining = status_info["days_until_due"]
+    
+    return {
+        "student_name": student["name"],
+        "monthly_fee": student.get("monthly_fee", 5000.0),
+        "registration_date": student.get("admission_date"),
+        "due_day": due_day,
+        "current_month": {
+            "month": current_month,
+            "year": current_year,
+            "month_name": calendar.month_name[current_month],
+            "status": status_info["status"],
+            "is_paid": current_month_payment is not None,
+            "payment_date": current_month_payment["payment_date"] if current_month_payment else None,
+            "amount_paid": current_month_payment["amount"] if current_month_payment else None
+        },
+        "next_due": {
+            "date": next_due_date,
+            "days_remaining": days_remaining,
+            "message": f"Payment due in {days_remaining} days" if days_remaining > 0 else "Payment due today" if days_remaining == 0 else f"Payment overdue by {abs(days_remaining)} days"
+        },
+        "payment_history": payments,
+        "total_paid": sum(p["amount"] for p in payments if p["status"] == "completed")
     }
 
 # ============== ATTENDANCE ROUTES ==============

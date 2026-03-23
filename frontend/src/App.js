@@ -12,12 +12,14 @@ import Attendance from './pages/Attendance';
 import MessMenu from './pages/MessMenu';
 import Leaves from './pages/Leaves';
 import Buildings from './pages/Buildings';
+import PaymentDashboard from './pages/PaymentDashboard';
 import ChangePassword from './pages/ChangePassword';
 // Student Pages
 import StudentProfile from './pages/student/StudentProfile';
 import StudentMessMenu from './pages/student/StudentMessMenu';
 import StudentAttendance from './pages/student/StudentAttendance';
 import StudentLeaves from './pages/student/StudentLeaves';
+import StudentPayments from './pages/student/StudentPayments';
 import './App.css';
 
 // Protected Route Component for Admin
@@ -240,6 +242,14 @@ function AppRoutes() {
           </AdminRoute>
         }
       />
+      <Route
+        path="/payments"
+        element={
+          <AdminRoute>
+            <PaymentDashboard />
+          </AdminRoute>
+        }
+      />
 
       {/* Student Routes */}
       <Route
@@ -271,6 +281,14 @@ function AppRoutes() {
         element={
           <StudentRoute>
             <StudentLeaves />
+          </StudentRoute>
+        }
+      />
+      <Route
+        path="/student/payments"
+        element={
+          <StudentRoute>
+            <StudentPayments />
           </StudentRoute>
         }
       />

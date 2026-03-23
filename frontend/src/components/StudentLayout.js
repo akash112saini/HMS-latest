@@ -15,6 +15,7 @@ import {
   ForkKnife,
   Calendar,
   ClipboardText,
+  CurrencyInr,
   SignOut,
   Bell,
   List,
@@ -27,6 +28,7 @@ const studentNavItems = [
   { path: '/student/mess-menu', label: 'Mess Menu', icon: ForkKnife },
   { path: '/student/attendance', label: 'Attendance', icon: Calendar },
   { path: '/student/leaves', label: 'Leave Application', icon: ClipboardText },
+  { path: '/student/payments', label: 'Payments', icon: CurrencyInr },
 ];
 
 export const StudentLayout = ({ children }) => {
