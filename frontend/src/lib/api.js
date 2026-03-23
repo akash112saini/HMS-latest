@@ -38,6 +38,7 @@ export const authAPI = {
   login: (email, password) => api.post('/auth/login', { email, password }),
   register: (data) => api.post('/auth/register', data),
   getMe: () => api.get('/auth/me'),
+  changePassword: (data) => api.post('/auth/change-password', data),
 };
 
 // Students API
@@ -125,6 +126,16 @@ export const dashboardAPI = {
 // Seed API
 export const seedAPI = {
   seed: () => api.post('/seed'),
+};
+
+// Student Dashboard API
+export const studentDashboardAPI = {
+  getProfile: () => api.get('/student/profile'),
+  getMessMenu: () => api.get('/student/mess-menu'),
+  getAttendance: () => api.get('/student/attendance'),
+  markAttendance: (data) => api.post('/student/attendance/mark', data),
+  getLeaves: () => api.get('/student/leaves'),
+  createLeave: (data) => api.post('/student/leaves', data),
 };
 
 export default api;

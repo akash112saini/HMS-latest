@@ -12,6 +12,10 @@ import uuid
 from datetime import datetime, timezone, timedelta
 import bcrypt
 import jwt
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+import asyncio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -25,6 +29,12 @@ db = client[os.environ['DB_NAME']]
 JWT_SECRET = os.environ.get('JWT_SECRET', 'hms-secret-key-change-in-production')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24
+
+# Email Configuration
+EMAIL_SENDER = os.environ.get('EMAIL_SENDER', 'akash109saini@gmail.com')
+EMAIL_APP_PASSWORD = os.environ.get('EMAIL_APP_PASSWORD', 'ijra owin nuew snjb')
+HOSTEL_NAME = os.environ.get('HOSTEL_NAME', 'HMS Hostel')
+APP_URL = os.environ.get('APP_URL', 'https://dorm-system-3.preview.emergentagent.com')
 
 # Create the main app
 app = FastAPI(title="Hostel Management System API")
@@ -52,6 +62,8 @@ class User(UserBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     is_active: bool = True
+    force_password_change: bool = False
+    student_id: Optional[str] = None  # Link to student profile
 
 class StudentBase(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -192,6 +204,7 @@ class LeaveBase(BaseModel):
     end_date: str
     reason: str
     leave_type: str = "casual"  # casual, medical, emergency
+    destination_address: Optional[str] = None  # Where student is going
 
 class LeaveCreate(LeaveBase):
     pass
@@ -200,7 +213,35 @@ class Leave(LeaveBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     status: str = "pending"  # pending, approved, rejected
     approved_by: Optional[str] = None
+    admin_remarks: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+# Payment/Transaction Model
+class PaymentBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    student_id: str
+    fee_id: str
+    amount: float
+    payment_method: str = "cash"  # cash, upi, bank_transfer, card
+    transaction_id: Optional[str] = None
+    remarks: Optional[str] = None
+
+class Payment(PaymentBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    payment_date: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    status: str = "completed"  # completed, pending, failed
+
+# Change Password Model
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+    confirm_password: str
+
+# Student Self Attendance
+class SelfAttendanceRequest(BaseModel):
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    wifi_ssid: Optional[str] = None
 
 class NotificationBase(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -250,6 +291,119 @@ async def require_admin(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
 
+# ============== EMAIL FUNCTIONS ==============
+
+def send_welcome_email(recipient_email: str, student_name: str, password: str) -> bool:
+    """Send welcome email with login credentials to new student"""
+    try:
+        msg = MIMEMultipart('alternative')
+        msg['Subject'] = f"Welcome to {HOSTEL_NAME} - Your Login Credentials"
+        msg['From'] = EMAIL_SENDER
+        msg['To'] = recipient_email
+
+        # HTML Email Body
+        html_body = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <style>
+                body {{ font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f5f5f5; margin: 0; padding: 20px; }}
+                .container {{ max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }}
+                .header {{ background-color: #1a1a2e; color: #ffffff; padding: 30px; text-align: center; }}
+                .header h1 {{ margin: 0; font-size: 24px; }}
+                .content {{ padding: 30px; }}
+                .credentials-box {{ background-color: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; padding: 20px; margin: 20px 0; }}
+                .credential-item {{ margin: 10px 0; }}
+                .credential-label {{ color: #6c757d; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }}
+                .credential-value {{ color: #1a1a2e; font-size: 18px; font-weight: bold; font-family: monospace; }}
+                .login-btn {{ display: inline-block; background-color: #1a1a2e; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 6px; margin-top: 20px; }}
+                .footer {{ background-color: #f8f9fa; padding: 20px; text-align: center; color: #6c757d; font-size: 12px; }}
+                .warning {{ background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 6px; padding: 15px; margin-top: 20px; color: #856404; }}
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <div class="header">
+                    <h1>🏠 {HOSTEL_NAME}</h1>
+                    <p style="margin: 10px 0 0 0; opacity: 0.9;">Hostel Management System</p>
+                </div>
+                <div class="content">
+                    <h2 style="color: #1a1a2e; margin-top: 0;">Welcome, {student_name}!</h2>
+                    <p style="color: #495057; line-height: 1.6;">
+                        We are pleased to inform you that your account has been successfully created in our 
+                        Hostel Management System. Below are your login credentials:
+                    </p>
+                    
+                    <div class="credentials-box">
+                        <div class="credential-item">
+                            <div class="credential-label">Username (Email ID)</div>
+                            <div class="credential-value">{recipient_email}</div>
+                        </div>
+                        <div class="credential-item" style="margin-top: 15px;">
+                            <div class="credential-label">Password (Mobile Number)</div>
+                            <div class="credential-value">{password}</div>
+                        </div>
+                    </div>
+
+                    <p style="text-align: center;">
+                        <a href="{APP_URL}/login" class="login-btn">Login to Your Account</a>
+                    </p>
+
+                    <div class="warning">
+                        <strong>⚠️ Important:</strong> For security reasons, you will be required to change your 
+                        password when you first log in. Please keep your new password safe and do not share it with anyone.
+                    </div>
+
+                    <p style="color: #495057; line-height: 1.6; margin-top: 25px;">
+                        If you have any questions or need assistance, please contact the hostel administration.
+                    </p>
+                </div>
+                <div class="footer">
+                    <p>This is an automated message from {HOSTEL_NAME}</p>
+                    <p>© {datetime.now().year} {HOSTEL_NAME}. All rights reserved.</p>
+                </div>
+            </div>
+        </body>
+        </html>
+        """
+
+        # Plain text fallback
+        text_body = f"""
+        Welcome to {HOSTEL_NAME}!
+
+        Dear {student_name},
+
+        Your account has been created. Here are your login credentials:
+
+        Username (Email): {recipient_email}
+        Password (Mobile): {password}
+
+        Login URL: {APP_URL}/login
+
+        IMPORTANT: You will be required to change your password on first login.
+
+        Best regards,
+        {HOSTEL_NAME} Administration
+        """
+
+        msg.attach(MIMEText(text_body, 'plain'))
+        msg.attach(MIMEText(html_body, 'html'))
+
+        # Connect to Gmail SMTP
+        with smtplib.SMTP_SSL('smtp.gmail.com', 465) as server:
+            server.login(EMAIL_SENDER, EMAIL_APP_PASSWORD.replace(' ', ''))
+            server.send_message(msg)
+        
+        return True
+    except Exception as e:
+        logging.error(f"Failed to send email: {e}")
+        return False
+
+async def send_email_async(recipient_email: str, student_name: str, password: str):
+    """Async wrapper for sending email"""
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, send_welcome_email, recipient_email, student_name, password)
+
 # ============== AUTH ROUTES ==============
 
 @api_router.post("/auth/register")
@@ -275,11 +429,66 @@ async def login(credentials: UserLogin):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
     token = create_token(user["id"], user["role"])
-    return {"token": token, "user": {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}}
+    
+    # Get student_id if user is a student
+    student_id = user.get("student_id")
+    if not student_id and user["role"] == "student":
+        student = await db.students.find_one({"email": user["email"]}, {"_id": 0})
+        if student:
+            student_id = student["id"]
+    
+    return {
+        "token": token, 
+        "user": {
+            "id": user["id"], 
+            "email": user["email"], 
+            "name": user["name"], 
+            "role": user["role"],
+            "force_password_change": user.get("force_password_change", False),
+            "student_id": student_id
+        }
+    }
 
 @api_router.get("/auth/me")
 async def get_me(current_user: dict = Depends(get_current_user)):
-    return {"id": current_user["id"], "email": current_user["email"], "name": current_user["name"], "role": current_user["role"]}
+    student_id = current_user.get("student_id")
+    if not student_id and current_user["role"] == "student":
+        student = await db.students.find_one({"email": current_user["email"]}, {"_id": 0})
+        if student:
+            student_id = student["id"]
+    
+    return {
+        "id": current_user["id"], 
+        "email": current_user["email"], 
+        "name": current_user["name"], 
+        "role": current_user["role"],
+        "force_password_change": current_user.get("force_password_change", False),
+        "student_id": student_id
+    }
+
+@api_router.post("/auth/change-password")
+async def change_password(data: ChangePasswordRequest, current_user: dict = Depends(get_current_user)):
+    """Change user password"""
+    if data.new_password != data.confirm_password:
+        raise HTTPException(status_code=400, detail="New password and confirm password do not match")
+    
+    if len(data.new_password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    
+    # Verify current password
+    if not verify_password(data.current_password, current_user.get("password_hash", "")):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    
+    # Update password and clear force_password_change flag
+    await db.users.update_one(
+        {"id": current_user["id"]},
+        {"$set": {
+            "password_hash": hash_password(data.new_password),
+            "force_password_change": False
+        }}
+    )
+    
+    return {"message": "Password changed successfully"}
 
 # ============== STUDENT ROUTES ==============
 
@@ -290,35 +499,64 @@ async def get_students(current_user: dict = Depends(get_current_user)):
 
 @api_router.post("/students")
 async def create_student(student_data: StudentCreate, current_user: dict = Depends(require_admin)):
-    # Create user account for student
-    password = f"HMS{str(uuid.uuid4())[:8]}"
-    user = User(email=student_data.email, name=student_data.name, role="student")
+    # Check if email already exists
+    existing_user = await db.users.find_one({"email": student_data.email})
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    
+    # Generate credentials: Email as username, Mobile as password
+    password = student_data.mobile  # Use mobile number as password
+    
+    # Create user account for student with force_password_change flag
+    user = User(
+        email=student_data.email, 
+        name=student_data.name, 
+        role="student",
+        force_password_change=True  # Force password change on first login
+    )
     user_dict = user.model_dump()
     user_dict["password_hash"] = hash_password(password)
     user_dict["created_at"] = user_dict["created_at"].isoformat()
     
-    await db.users.insert_one(user_dict)
-    
-    # Create student profile
+    # Create student profile first to get student_id
     student = Student(**student_data.model_dump())
     student.user_id = user.id
     student_dict = student.model_dump()
     student_dict["created_at"] = student_dict["created_at"].isoformat()
     
+    # Link student_id to user
+    user_dict["student_id"] = student.id
+    
+    await db.users.insert_one(user_dict)
     await db.students.insert_one(student_dict)
     
-    # Simulated WhatsApp notification (would trigger actual API in production)
+    # Send welcome email with credentials
+    email_sent = False
+    try:
+        email_sent = await send_email_async(student_data.email, student_data.name, password)
+    except Exception as e:
+        logging.error(f"Email sending failed: {e}")
+    
+    # Store notification (WhatsApp simulation)
     notification = Notification(
         recipient_type="student",
         recipient_id=student.id,
-        message=f"Welcome to HMS! Your login: {student_data.email}, Password: {password}",
+        message=f"Welcome to {HOSTEL_NAME}! Your login: {student_data.email}, Password: {password}",
         notification_type="general"
     )
     notif_dict = notification.model_dump()
     notif_dict["created_at"] = notif_dict["created_at"].isoformat()
     await db.notifications.insert_one(notif_dict)
     
-    return {"student": student_dict, "credentials": {"email": student_data.email, "password": password}, "message": "Student registered successfully. Credentials sent via WhatsApp (simulated)."}
+    return {
+        "student": student_dict, 
+        "credentials": {
+            "email": student_data.email, 
+            "password": password
+        }, 
+        "email_sent": email_sent,
+        "message": f"Student registered successfully. Credentials {'sent via email' if email_sent else 'generated (email failed to send)'}."
+    }
 
 @api_router.get("/students/{student_id}")
 async def get_student(student_id: str, current_user: dict = Depends(get_current_user)):
@@ -900,6 +1138,192 @@ async def get_recent_activities(current_user: dict = Depends(get_current_user)):
         activities.append({"type": "leave", "message": f"Leave request: {l['status']}", "timestamp": l.get("created_at", "")})
     
     return sorted(activities, key=lambda x: x.get("timestamp", ""), reverse=True)[:10]
+
+# ============== STUDENT DASHBOARD ROUTES ==============
+
+@api_router.get("/student/profile")
+async def get_student_profile(current_user: dict = Depends(get_current_user)):
+    """Get complete student profile with room and payment details"""
+    # Get student record
+    student = await db.students.find_one({"email": current_user["email"]}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    
+    # Get room details if allocated
+    room_details = None
+    building_details = None
+    floor_details = None
+    if student.get("room_id"):
+        room = await db.rooms.find_one({"id": student["room_id"]}, {"_id": 0})
+        if room:
+            room_details = room
+            building = await db.buildings.find_one({"id": room["building_id"]}, {"_id": 0})
+            floor = await db.floors.find_one({"id": room["floor_id"]}, {"_id": 0})
+            if building:
+                building_details = building
+            if floor:
+                floor_details = floor
+    
+    # Get fee history
+    fees = await db.fees.find({"student_id": student["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    
+    # Calculate outstanding balance
+    outstanding_balance = sum(f["amount"] for f in fees if f["status"] in ["pending", "overdue"])
+    total_paid = sum(f["amount"] for f in fees if f["status"] == "paid")
+    
+    # Get payment history
+    payments = await db.payments.find({"student_id": student["id"]}, {"_id": 0}).sort("payment_date", -1).to_list(50)
+    
+    return {
+        "student": student,
+        "room": room_details,
+        "building": building_details,
+        "floor": floor_details,
+        "fees": fees,
+        "payments": payments,
+        "outstanding_balance": outstanding_balance,
+        "total_paid": total_paid,
+        "force_password_change": current_user.get("force_password_change", False)
+    }
+
+@api_router.get("/student/mess-menu")
+async def get_student_mess_menu(current_user: dict = Depends(get_current_user)):
+    """Get mess menu for student view (read-only)"""
+    menu = await db.mess_menu.find({}, {"_id": 0}).to_list(7)
+    
+    # Sort by day order
+    day_order = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+    menu_sorted = sorted(menu, key=lambda x: day_order.index(x['day'].lower()) if x['day'].lower() in day_order else 7)
+    
+    # Get today's day name
+    today = datetime.now(timezone.utc).strftime('%A').lower()
+    
+    return {
+        "menu": menu_sorted,
+        "today": today
+    }
+
+@api_router.get("/student/attendance")
+async def get_student_attendance(current_user: dict = Depends(get_current_user)):
+    """Get student's own attendance history"""
+    student = await db.students.find_one({"email": current_user["email"]}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    
+    # Get attendance records for this student
+    attendance = await db.attendance.find(
+        {"student_id": student["id"]}, 
+        {"_id": 0}
+    ).sort("date", -1).to_list(100)
+    
+    # Calculate stats
+    total_records = len(attendance)
+    present_count = len([a for a in attendance if a["status"] == "present"])
+    absent_count = len([a for a in attendance if a["status"] == "absent"])
+    leave_count = len([a for a in attendance if a["status"] == "leave"])
+    
+    # Check if already marked today
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_attendance = next((a for a in attendance if a["date"] == today), None)
+    
+    return {
+        "attendance": attendance,
+        "stats": {
+            "total_records": total_records,
+            "present": present_count,
+            "absent": absent_count,
+            "on_leave": leave_count,
+            "attendance_percentage": round((present_count / total_records * 100) if total_records > 0 else 0, 2)
+        },
+        "today_marked": today_attendance is not None,
+        "today_status": today_attendance["status"] if today_attendance else None
+    }
+
+@api_router.post("/student/attendance/mark")
+async def mark_self_attendance(data: SelfAttendanceRequest, current_user: dict = Depends(get_current_user)):
+    """Allow student to mark their own attendance (with optional geofence/WiFi check)"""
+    student = await db.students.find_one({"email": current_user["email"]}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    current_time = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    
+    # Check if already marked today
+    existing = await db.attendance.find_one({"student_id": student["id"], "date": today}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=400, detail="Attendance already marked for today")
+    
+    # TODO: Add geofence/WiFi validation here
+    # For now, we accept all self-attendance marking
+    # In production, validate data.latitude, data.longitude against hostel coordinates
+    # Or validate data.wifi_ssid against hostel WiFi network name
+    
+    attendance = Attendance(
+        student_id=student["id"],
+        date=today,
+        status="present",
+        check_in_time=current_time
+    )
+    attendance_dict = attendance.model_dump()
+    attendance_dict["created_at"] = attendance_dict["created_at"].isoformat()
+    attendance_dict["self_marked"] = True  # Flag to indicate self-marked attendance
+    
+    await db.attendance.insert_one(attendance_dict)
+    
+    return {"message": "Attendance marked successfully", "date": today, "time": current_time}
+
+@api_router.get("/student/leaves")
+async def get_student_leaves(current_user: dict = Depends(get_current_user)):
+    """Get student's own leave applications"""
+    student = await db.students.find_one({"email": current_user["email"]}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    
+    leaves = await db.leaves.find({"student_id": student["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    
+    # Count by status
+    pending_count = len([l for l in leaves if l["status"] == "pending"])
+    approved_count = len([l for l in leaves if l["status"] == "approved"])
+    rejected_count = len([l for l in leaves if l["status"] == "rejected"])
+    
+    return {
+        "leaves": leaves,
+        "stats": {
+            "total": len(leaves),
+            "pending": pending_count,
+            "approved": approved_count,
+            "rejected": rejected_count
+        }
+    }
+
+@api_router.post("/student/leaves")
+async def create_student_leave(leave_data: LeaveCreate, current_user: dict = Depends(get_current_user)):
+    """Submit a leave application"""
+    student = await db.students.find_one({"email": current_user["email"]}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    
+    # Ensure leave is for this student
+    if leave_data.student_id != student["id"]:
+        leave_data.student_id = student["id"]
+    
+    # Validate dates
+    try:
+        start = datetime.strptime(leave_data.start_date, "%Y-%m-%d")
+        end = datetime.strptime(leave_data.end_date, "%Y-%m-%d")
+        if end < start:
+            raise HTTPException(status_code=400, detail="End date cannot be before start date")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    leave = Leave(**leave_data.model_dump())
+    leave_dict = leave.model_dump()
+    leave_dict["created_at"] = leave_dict["created_at"].isoformat()
+    
+    await db.leaves.insert_one(leave_dict)
+    
+    return {"message": "Leave application submitted successfully", "leave": leave_dict}
 
 # ============== SEED DATA ==============
 

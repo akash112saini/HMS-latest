@@ -43,10 +43,27 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  const updateUser = (updates) => {
+    const newUser = { ...user, ...updates };
+    setUser(newUser);
+    localStorage.setItem('hms_user', JSON.stringify(newUser));
+  };
+
   const isAdmin = () => user?.role === 'admin';
+  const isStudent = () => user?.role === 'student';
+  const needsPasswordChange = () => user?.force_password_change === true;
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin }}>
+    <AuthContext.Provider value={{ 
+      user, 
+      loading, 
+      login, 
+      logout, 
+      updateUser,
+      isAdmin, 
+      isStudent,
+      needsPasswordChange 
+    }}>
       {children}
     </AuthContext.Provider>
   );

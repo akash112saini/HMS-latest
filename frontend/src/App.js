@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
+import { StudentLayout } from './components/StudentLayout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Students from './pages/Students';
@@ -11,10 +12,74 @@ import Attendance from './pages/Attendance';
 import MessMenu from './pages/MessMenu';
 import Leaves from './pages/Leaves';
 import Buildings from './pages/Buildings';
+import ChangePassword from './pages/ChangePassword';
+// Student Pages
+import StudentProfile from './pages/student/StudentProfile';
+import StudentMessMenu from './pages/student/StudentMessMenu';
+import StudentAttendance from './pages/student/StudentAttendance';
+import StudentLeaves from './pages/student/StudentLeaves';
 import './App.css';
 
-// Protected Route Component
-const ProtectedRoute = ({ children }) => {
+// Protected Route Component for Admin
+const AdminRoute = ({ children }) => {
+  const { user, loading, needsPasswordChange } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // Force password change redirect
+  if (needsPasswordChange()) {
+    return <Navigate to="/change-password" replace />;
+  }
+
+  // Redirect students to their dashboard
+  if (user.role === 'student') {
+    return <Navigate to="/student/profile" replace />;
+  }
+
+  return <Layout>{children}</Layout>;
+};
+
+// Protected Route for Students
+const StudentRoute = ({ children }) => {
+  const { user, loading, needsPasswordChange } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // Force password change redirect
+  if (needsPasswordChange()) {
+    return <Navigate to="/change-password" replace />;
+  }
+
+  // Redirect admins to their dashboard
+  if (user.role === 'admin') {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return <StudentLayout>{children}</StudentLayout>;
+};
+
+// Change Password Route (accessible by all authenticated users)
+const ChangePasswordRoute = ({ children }) => {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -29,12 +94,12 @@ const ProtectedRoute = ({ children }) => {
     return <Navigate to="/login" replace />;
   }
 
-  return <Layout>{children}</Layout>;
+  return children;
 };
 
 // Public Route (redirect if logged in)
 const PublicRoute = ({ children }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, needsPasswordChange } = useAuth();
 
   if (loading) {
     return (
@@ -45,15 +110,52 @@ const PublicRoute = ({ children }) => {
   }
 
   if (user) {
+    // Check for force password change
+    if (needsPasswordChange()) {
+      return <Navigate to="/change-password" replace />;
+    }
+    
+    // Redirect based on role
+    if (user.role === 'student') {
+      return <Navigate to="/student/profile" replace />;
+    }
     return <Navigate to="/dashboard" replace />;
   }
 
   return children;
 };
 
+// Root redirect based on role
+const RootRedirect = () => {
+  const { user, loading, needsPasswordChange } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (needsPasswordChange()) {
+    return <Navigate to="/change-password" replace />;
+  }
+
+  if (user.role === 'student') {
+    return <Navigate to="/student/profile" replace />;
+  }
+
+  return <Navigate to="/dashboard" replace />;
+};
+
 function AppRoutes() {
   return (
     <Routes>
+      {/* Public Routes */}
       <Route
         path="/login"
         element={
@@ -62,72 +164,120 @@ function AppRoutes() {
           </PublicRoute>
         }
       />
+
+      {/* Change Password (accessible by all authenticated users) */}
+      <Route
+        path="/change-password"
+        element={
+          <ChangePasswordRoute>
+            <ChangePassword />
+          </ChangePasswordRoute>
+        }
+      />
+
+      {/* Admin Routes */}
       <Route
         path="/dashboard"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <Dashboard />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
       <Route
         path="/students"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <Students />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
       <Route
         path="/rooms"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <Rooms />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
       <Route
         path="/fees"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <Fees />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
       <Route
         path="/attendance"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <Attendance />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
       <Route
         path="/mess-menu"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <MessMenu />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
       <Route
         path="/leaves"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <Leaves />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
       <Route
         path="/buildings"
         element={
-          <ProtectedRoute>
+          <AdminRoute>
             <Buildings />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       />
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+
+      {/* Student Routes */}
+      <Route
+        path="/student/profile"
+        element={
+          <StudentRoute>
+            <StudentProfile />
+          </StudentRoute>
+        }
+      />
+      <Route
+        path="/student/mess-menu"
+        element={
+          <StudentRoute>
+            <StudentMessMenu />
+          </StudentRoute>
+        }
+      />
+      <Route
+        path="/student/attendance"
+        element={
+          <StudentRoute>
+            <StudentAttendance />
+          </StudentRoute>
+        }
+      />
+      <Route
+        path="/student/leaves"
+        element={
+          <StudentRoute>
+            <StudentLeaves />
+          </StudentRoute>
+        }
+      />
+
+      {/* Root redirect */}
+      <Route path="/" element={<RootRedirect />} />
+      <Route path="*" element={<RootRedirect />} />
     </Routes>
   );
 }
