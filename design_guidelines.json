@@ -1,0 +1,130 @@
+{
+  "theme_strategy": "Light theme preferred for dashboard readability, toggle provided for dark mode",
+  "archetype": "Swiss & High-Contrast (Authority, Clarity, Truth)",
+  "typography": {
+    "heading_font": "Chivo",
+    "body_font": "IBM Plex Sans",
+    "rules": [
+      "No generic sans (Inter/Roboto) for headings",
+      "Tight letter spacing (tracking-tight) for headings > 32px",
+      "Overlines/Labels MUST be Uppercase + Tiny + Wide Spacing (tracking-[0.2em])"
+    ]
+  },
+  "colors": {
+    "primary": "#0f172a",
+    "background": "#ffffff",
+    "surface": "#f8fafc",
+    "accents": {
+      "success": "#16a34a",
+      "warning": "#eab308",
+      "danger": "#dc2626",
+      "info": "#2563eb",
+      "highlight": "#f97316"
+    },
+    "text": {
+      "primary": "#020617",
+      "secondary": "#475569",
+      "disabled": "#94a3b8"
+    },
+    "forbidden_colors": [
+      "#1B93A4",
+      "#7351B7"
+    ],
+    "rules": [
+      "Tinted neutral greys with a tiny bit of Blue (cool)",
+      "Normal Text (below 18px): Minimum 4.5:1 contrast ratio",
+      "Large Text (18px+ or 14px+ bold): Minimum 3:1 contrast ratio",
+      "ONLY use primary / brand color for CTAs like button, form, etc. LIMIT the use of PRIMARY color."
+    ]
+  },
+  "grids": {
+    "dashboard_grid": "MODE B: High Density Grid",
+    "columns": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4",
+    "gap": "gap-4 or gap-6",
+    "rules": [
+      "Every pixel must be utilized. Use h-full on children.",
+      "Direct Children Only: Grid items MUST be direct children of grid containers",
+      "Mobile-First: Always start with grid-cols-1"
+    ]
+  },
+  "layouts": {
+    "cards": "Subtle roundness, max 8px border-radius, or cardless with sharp edges.",
+    "spacing": "Generous Spacing Philosophy: p-6 or p-8 inside containers to prevent text collision. Mobile Height Limit: Images MUST NOT exceed 80vh."
+  },
+  "component_guidelines": {
+    "tables": "Shadcn UI table, compact cells for high density",
+    "forms": "Shadcn UI forms, input, select (NEVER use native select)",
+    "buttons": "Pill-shaped or max 8px radius with interaction animations.",
+    "charts": "Shadcn chart components or Recharts. Accessible color palettes.",
+    "toasts": "Sonner"
+  },
+  "visual_enhancers": {
+    "surfaces": "Grid Borders (The 'Technical' Look) for Data-heavy Dashboards. Expose the skeleton, make the grid visible.",
+    "effects": "Subtle grain textures/noise on empty states.",
+    "glassmorphism": "Only for Sticky Headers/Floating Navs (bg-white/70, backdrop-blur-xl, 1px delicate inner stroke). DO NOT use complete transparent background in header."
+  },
+  "motion": {
+    "rules": [
+      "Minimalist \u2014 use micro-interactions for feedback.",
+      "Hover states on all interactive elements (ALWAYS explicitly set text color on hover).",
+      "MUST NOT apply universal transition (transition: all)",
+      "MUST respect prefers-reduced-motion"
+    ]
+  },
+  "icons": {
+    "library": "Phosphor Icons",
+    "package": "@phosphor-icons/react",
+    "installation_command": "yarn add @phosphor-icons/react"
+  },
+  "accessibility": {
+    "rules": [
+      "Focus States: Must have HIGHER contrast than default state",
+      "All interactive and key informational elements MUST include a data-testid attribute (kebab-case, role-based).",
+      "Accessible charts (color-blind-friendly palettes)"
+    ]
+  },
+  "media": {
+    "image_urls": [
+      {
+        "category": "Login Background / Hostel Building",
+        "url": "https://images.unsplash.com/photo-1759299615947-bc798076b479?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDB8MHwxfHNlYXJjaHwzfHxtb2Rlcm4lMjB1bml2ZXJzaXR5JTIwY2FtcHVzJTIwYnVpbGRpbmd8ZW58MHx8fHwxNzc0MjY5OTI2fDA&ixlib=rb-4.1.0&q=85",
+        "description": "Modern brick building with large windows"
+      },
+      {
+        "category": "Student Avatar 1",
+        "url": "https://images.unsplash.com/photo-1601740581507-68b2097fb749?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2ODl8MHwxfHNlYXJjaHwyfHxzdHVkZW50JTIwcG9ydHJhaXQlMjBuZXV0cmFsfGVufDB8fHx8MTc3NDI2OTkyN3ww&ixlib=rb-4.1.0&q=85",
+        "description": "Student portrait in blue denim"
+      },
+      {
+        "category": "Student Avatar 2",
+        "url": "https://images.unsplash.com/photo-1590860773825-ab6a016b2738?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2ODl8MHwxfHNlYXJjaHwxfHxzdHVkZW50JTIwcG9ydHJhaXQlMjBuZXV0cmFsfGVufDB8fHx8MTc3NDI2OTkyN3ww&ixlib=rb-4.1.0&q=85",
+        "description": "Student portrait in red/black shirt"
+      }
+    ]
+  },
+  "3d_libraries": {
+    "recommendation": "Dashboards: Stick to Recharts or light Canvas visualizations only. Avoid heavy 3D unless for a specific analytics globe."
+  },
+  "GENERAL UI UX DESIGN GUIDELINES": [
+    "You tend to converge toward generic, 'on distribution' outputs. Avoid this: make creative, distinctive frontends that surprise and delight.",
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients",
+    "Don't make generic centered layouts, simplistic gradients, and uniform styling.",
+    "Create depth through layered design elements with z-index hierarchy",
+    "Use glass-morphism effects with backdrop filters (12-24px blur)",
+    "You MUST NOT apply universal transition. Eg: transition: all.",
+    "You MUST NOT center align the app container, ie do not add .App { text-align: center; } in the css file.",
+    "Always use modern button styles like pill-shaped, or sharp button with interaction animations & color relevant to the app style",
+    "NEVER use AI assistant Emoji characters for icons.",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "DO NOT use complete transparent background in header, overlays, any surface that has content under it."
+  ],
+  "instructions_to_main_agent": [
+    "Project uses .js/.jsx files (No TypeScript). Ensure all Shadcn UI components and logic files use JavaScript.",
+    "Prioritize using pre-existing components from src/components/ui when applicable.",
+    "Create new components that match the style and conventions of existing components when needed.",
+    "Components MUST use named exports (export const ComponentName = ...)",
+    "Pages MUST use default exports (export default function PageName() {...})",
+    "Mock the WhatsApp notification system gracefully using a Toast notification triggered on user actions (use Sonner).",
+    "Ensure all data tables are wrapped in a container with a 1px border and a subtle background (Grid Borders strategy)."
+  ]
+}
