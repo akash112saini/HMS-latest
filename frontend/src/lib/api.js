@@ -1,0 +1,124 @@
+import axios from 'axios';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API_BASE = `${BACKEND_URL}/api`;
+
+// Create axios instance with default config
+const api = axios.create({
+  baseURL: API_BASE,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+// Add auth token to requests
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('hms_token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Handle auth errors
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem('hms_token');
+      localStorage.removeItem('hms_user');
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
+
+// Auth API
+export const authAPI = {
+  login: (email, password) => api.post('/auth/login', { email, password }),
+  register: (data) => api.post('/auth/register', data),
+  getMe: () => api.get('/auth/me'),
+};
+
+// Students API
+export const studentsAPI = {
+  getAll: () => api.get('/students'),
+  getOne: (id) => api.get(`/students/${id}`),
+  create: (data) => api.post('/students', data),
+  update: (id, data) => api.put(`/students/${id}`, data),
+  delete: (id) => api.delete(`/students/${id}`),
+};
+
+// Buildings API
+export const buildingsAPI = {
+  getAll: () => api.get('/buildings'),
+  create: (data) => api.post('/buildings', data),
+  update: (id, data) => api.put(`/buildings/${id}`, data),
+  delete: (id) => api.delete(`/buildings/${id}`),
+};
+
+// Floors API
+export const floorsAPI = {
+  getAll: (buildingId) => api.get('/floors', { params: { building_id: buildingId } }),
+  create: (data) => api.post('/floors', data),
+};
+
+// Rooms API
+export const roomsAPI = {
+  getAll: (params) => api.get('/rooms', { params }),
+  create: (data) => api.post('/rooms', data),
+  update: (id, data) => api.put(`/rooms/${id}`, data),
+  allocate: (roomId, studentId) => api.post(`/rooms/${roomId}/allocate?student_id=${studentId}`),
+  deallocate: (roomId, studentId) => api.post(`/rooms/${roomId}/deallocate?student_id=${studentId}`),
+};
+
+// Fees API
+export const feesAPI = {
+  getAll: (params) => api.get('/fees', { params }),
+  create: (data) => api.post('/fees', data),
+  createElectricity: (studentId, units, dueDate) => 
+    api.post(`/fees/electricity?student_id=${studentId}&units=${units}&due_date=${dueDate}`),
+  pay: (feeId, paymentMethod) => api.post(`/fees/${feeId}/pay`, { fee_id: feeId, payment_method: paymentMethod }),
+  getDues: () => api.get('/fees/dues'),
+};
+
+// Attendance API
+export const attendanceAPI = {
+  getAll: (params) => api.get('/attendance', { params }),
+  create: (data) => api.post('/attendance', data),
+  biometric: (data) => api.post('/attendance/biometric', data),
+  getReport: (date) => api.get('/attendance/report', { params: { date } }),
+};
+
+// Mess Menu API
+export const messMenuAPI = {
+  getAll: () => api.get('/mess-menu'),
+  createOrUpdate: (data) => api.post('/mess-menu', data),
+  delete: (day) => api.delete(`/mess-menu/${day}`),
+};
+
+// Leaves API
+export const leavesAPI = {
+  getAll: (params) => api.get('/leaves', { params }),
+  create: (data) => api.post('/leaves', data),
+  approve: (id) => api.put(`/leaves/${id}/approve`),
+  reject: (id) => api.put(`/leaves/${id}/reject`),
+};
+
+// Notifications API
+export const notificationsAPI = {
+  getAll: () => api.get('/notifications'),
+};
+
+// Dashboard API
+export const dashboardAPI = {
+  getStats: () => api.get('/dashboard/stats'),
+  getRecentActivities: () => api.get('/dashboard/recent-activities'),
+};
+
+// Seed API
+export const seedAPI = {
+  seed: () => api.post('/seed'),
+};
+
+export default api;

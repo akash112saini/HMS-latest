@@ -1,15 +1,17 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, UploadFile, File
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from pydantic import BaseModel, Field, EmailStr, ConfigDict
+from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+import bcrypt
+import jwt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,52 +21,804 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+# JWT Configuration
+JWT_SECRET = os.environ.get('JWT_SECRET', 'hms-secret-key-change-in-production')
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRATION_HOURS = 24
+
+# Create the main app
+app = FastAPI(title="Hostel Management System API")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
+security = HTTPBearer()
 
+# ============== MODELS ==============
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+class UserBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    email: EmailStr
+    name: str
+    role: str = "student"  # admin, student, mess_manager
+
+class UserCreate(UserBase):
+    password: str
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class User(UserBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    is_active: bool = True
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class StudentBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    name: str
+    email: EmailStr
+    mobile: str
+    parent_name: str
+    parent_mobile: str
+    address: str
+    aadhar_number: Optional[str] = None
+    college_id: Optional[str] = None
+    room_id: Optional[str] = None
+    admission_date: Optional[str] = None
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+class StudentCreate(StudentBase):
+    pass
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+class Student(StudentBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    is_active: bool = True
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+class BuildingBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    name: str
+    total_floors: int
+    address: Optional[str] = None
+
+class BuildingCreate(BuildingBase):
+    pass
+
+class Building(BuildingBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class FloorBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    building_id: str
+    floor_number: int
+    name: Optional[str] = None
+
+class FloorCreate(FloorBase):
+    pass
+
+class Floor(FloorBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+
+class RoomBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    building_id: str
+    floor_id: str
+    room_number: str
+    capacity: int = 2
+    room_type: str = "shared"  # single, shared, dormitory
+    rent_amount: float = 5000.0
+    is_available: bool = True
+
+class RoomCreate(RoomBase):
+    pass
+
+class Room(RoomBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    current_occupancy: int = 0
+
+class FeeBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    student_id: str
+    fee_type: str  # rent, electricity, mess, security_deposit
+    amount: float
+    due_date: str
+    description: Optional[str] = None
+
+class FeeCreate(FeeBase):
+    pass
+
+class Fee(FeeBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    status: str = "pending"  # pending, paid, overdue
+    paid_date: Optional[str] = None
+    electricity_units: Optional[float] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class FeePayment(BaseModel):
+    fee_id: str
+    payment_method: str = "cash"  # cash, upi, bank_transfer
+
+class AttendanceBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    student_id: str
+    date: str
+    check_in_time: Optional[str] = None
+    check_out_time: Optional[str] = None
+    status: str = "present"  # present, absent, leave
+
+class AttendanceCreate(AttendanceBase):
+    pass
+
+class Attendance(AttendanceBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    biometric_id: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class BiometricData(BaseModel):
+    device_id: str
+    employee_id: str
+    timestamp: str
+    event_type: str = "check_in"  # check_in, check_out
+
+class MessMenuBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    day: str  # monday, tuesday, etc.
+    breakfast: str
+    lunch: str
+    snacks: str
+    dinner: str
+
+class MessMenuCreate(MessMenuBase):
+    pass
+
+class MessMenu(MessMenuBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class LeaveBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    student_id: str
+    start_date: str
+    end_date: str
+    reason: str
+    leave_type: str = "casual"  # casual, medical, emergency
+
+class LeaveCreate(LeaveBase):
+    pass
+
+class Leave(LeaveBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    status: str = "pending"  # pending, approved, rejected
+    approved_by: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class NotificationBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    recipient_type: str  # student, parent
+    recipient_id: str
+    message: str
+    notification_type: str  # payment, attendance, leave, general
+
+class NotificationCreate(NotificationBase):
+    pass
+
+class Notification(NotificationBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    status: str = "sent"  # sent, delivered, failed
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+# ============== HELPER FUNCTIONS ==============
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+def verify_password(password: str, hashed: str) -> bool:
+    return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))
+
+def create_token(user_id: str, role: str) -> str:
+    payload = {
+        "user_id": user_id,
+        "role": role,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS)
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user = await db.users.find_one({"id": payload["user_id"]}, {"_id": 0})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+async def require_admin(current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return current_user
+
+# ============== AUTH ROUTES ==============
+
+@api_router.post("/auth/register")
+async def register(user_data: UserCreate):
+    existing = await db.users.find_one({"email": user_data.email})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
+    user = User(**user_data.model_dump(exclude={"password"}))
+    user_dict = user.model_dump()
+    user_dict["password_hash"] = hash_password(user_data.password)
+    user_dict["created_at"] = user_dict["created_at"].isoformat()
     
-    return status_checks
+    await db.users.insert_one(user_dict)
+    token = create_token(user.id, user.role)
+    
+    return {"token": token, "user": {"id": user.id, "email": user.email, "name": user.name, "role": user.role}}
+
+@api_router.post("/auth/login")
+async def login(credentials: UserLogin):
+    user = await db.users.find_one({"email": credentials.email}, {"_id": 0})
+    if not user or not verify_password(credentials.password, user.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    token = create_token(user["id"], user["role"])
+    return {"token": token, "user": {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}}
+
+@api_router.get("/auth/me")
+async def get_me(current_user: dict = Depends(get_current_user)):
+    return {"id": current_user["id"], "email": current_user["email"], "name": current_user["name"], "role": current_user["role"]}
+
+# ============== STUDENT ROUTES ==============
+
+@api_router.get("/students", response_model=List[dict])
+async def get_students(current_user: dict = Depends(get_current_user)):
+    students = await db.students.find({}, {"_id": 0}).to_list(1000)
+    return students
+
+@api_router.post("/students")
+async def create_student(student_data: StudentCreate, current_user: dict = Depends(require_admin)):
+    # Create user account for student
+    password = f"HMS{str(uuid.uuid4())[:8]}"
+    user = User(email=student_data.email, name=student_data.name, role="student")
+    user_dict = user.model_dump()
+    user_dict["password_hash"] = hash_password(password)
+    user_dict["created_at"] = user_dict["created_at"].isoformat()
+    
+    await db.users.insert_one(user_dict)
+    
+    # Create student profile
+    student = Student(**student_data.model_dump())
+    student.user_id = user.id
+    student_dict = student.model_dump()
+    student_dict["created_at"] = student_dict["created_at"].isoformat()
+    
+    await db.students.insert_one(student_dict)
+    
+    # Simulated WhatsApp notification (would trigger actual API in production)
+    notification = Notification(
+        recipient_type="student",
+        recipient_id=student.id,
+        message=f"Welcome to HMS! Your login: {student_data.email}, Password: {password}",
+        notification_type="general"
+    )
+    notif_dict = notification.model_dump()
+    notif_dict["created_at"] = notif_dict["created_at"].isoformat()
+    await db.notifications.insert_one(notif_dict)
+    
+    return {"student": student_dict, "credentials": {"email": student_data.email, "password": password}, "message": "Student registered successfully. Credentials sent via WhatsApp (simulated)."}
+
+@api_router.get("/students/{student_id}")
+async def get_student(student_id: str, current_user: dict = Depends(get_current_user)):
+    student = await db.students.find_one({"id": student_id}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    return student
+
+@api_router.put("/students/{student_id}")
+async def update_student(student_id: str, student_data: StudentCreate, current_user: dict = Depends(require_admin)):
+    result = await db.students.update_one({"id": student_id}, {"$set": student_data.model_dump()})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Student not found")
+    return {"message": "Student updated successfully"}
+
+@api_router.delete("/students/{student_id}")
+async def delete_student(student_id: str, current_user: dict = Depends(require_admin)):
+    result = await db.students.delete_one({"id": student_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Student not found")
+    return {"message": "Student deleted successfully"}
+
+# ============== BUILDING ROUTES ==============
+
+@api_router.get("/buildings", response_model=List[dict])
+async def get_buildings(current_user: dict = Depends(get_current_user)):
+    buildings = await db.buildings.find({}, {"_id": 0}).to_list(100)
+    return buildings
+
+@api_router.post("/buildings")
+async def create_building(building_data: BuildingCreate, current_user: dict = Depends(require_admin)):
+    building = Building(**building_data.model_dump())
+    building_dict = building.model_dump()
+    building_dict["created_at"] = building_dict["created_at"].isoformat()
+    await db.buildings.insert_one(building_dict)
+    return building_dict
+
+@api_router.put("/buildings/{building_id}")
+async def update_building(building_id: str, building_data: BuildingCreate, current_user: dict = Depends(require_admin)):
+    result = await db.buildings.update_one({"id": building_id}, {"$set": building_data.model_dump()})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Building not found")
+    return {"message": "Building updated successfully"}
+
+@api_router.delete("/buildings/{building_id}")
+async def delete_building(building_id: str, current_user: dict = Depends(require_admin)):
+    result = await db.buildings.delete_one({"id": building_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Building not found")
+    return {"message": "Building deleted successfully"}
+
+# ============== FLOOR ROUTES ==============
+
+@api_router.get("/floors", response_model=List[dict])
+async def get_floors(building_id: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    query = {"building_id": building_id} if building_id else {}
+    floors = await db.floors.find(query, {"_id": 0}).to_list(500)
+    return floors
+
+@api_router.post("/floors")
+async def create_floor(floor_data: FloorCreate, current_user: dict = Depends(require_admin)):
+    floor = Floor(**floor_data.model_dump())
+    floor_dict = floor.model_dump()
+    await db.floors.insert_one(floor_dict)
+    return floor_dict
+
+# ============== ROOM ROUTES ==============
+
+@api_router.get("/rooms", response_model=List[dict])
+async def get_rooms(building_id: Optional[str] = None, floor_id: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    query = {}
+    if building_id:
+        query["building_id"] = building_id
+    if floor_id:
+        query["floor_id"] = floor_id
+    rooms = await db.rooms.find(query, {"_id": 0}).to_list(1000)
+    return rooms
+
+@api_router.post("/rooms")
+async def create_room(room_data: RoomCreate, current_user: dict = Depends(require_admin)):
+    room = Room(**room_data.model_dump())
+    room_dict = room.model_dump()
+    await db.rooms.insert_one(room_dict)
+    return room_dict
+
+@api_router.put("/rooms/{room_id}")
+async def update_room(room_id: str, room_data: RoomCreate, current_user: dict = Depends(require_admin)):
+    result = await db.rooms.update_one({"id": room_id}, {"$set": room_data.model_dump()})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Room not found")
+    return {"message": "Room updated successfully"}
+
+@api_router.post("/rooms/{room_id}/allocate")
+async def allocate_room(room_id: str, student_id: str, current_user: dict = Depends(require_admin)):
+    room = await db.rooms.find_one({"id": room_id}, {"_id": 0})
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+    if room["current_occupancy"] >= room["capacity"]:
+        raise HTTPException(status_code=400, detail="Room is full")
+    
+    await db.students.update_one({"id": student_id}, {"$set": {"room_id": room_id}})
+    await db.rooms.update_one({"id": room_id}, {"$inc": {"current_occupancy": 1}})
+    
+    return {"message": "Room allocated successfully"}
+
+@api_router.post("/rooms/{room_id}/deallocate")
+async def deallocate_room(room_id: str, student_id: str, current_user: dict = Depends(require_admin)):
+    await db.students.update_one({"id": student_id}, {"$set": {"room_id": None}})
+    await db.rooms.update_one({"id": room_id}, {"$inc": {"current_occupancy": -1}})
+    return {"message": "Room deallocated successfully"}
+
+# ============== FEE ROUTES ==============
+
+ELECTRICITY_RATE = 13  # ₹13 per unit
+
+@api_router.get("/fees", response_model=List[dict])
+async def get_fees(student_id: Optional[str] = None, status: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    query = {}
+    if student_id:
+        query["student_id"] = student_id
+    if status:
+        query["status"] = status
+    fees = await db.fees.find(query, {"_id": 0}).to_list(1000)
+    return fees
+
+@api_router.post("/fees")
+async def create_fee(fee_data: FeeCreate, current_user: dict = Depends(require_admin)):
+    fee = Fee(**fee_data.model_dump())
+    fee_dict = fee.model_dump()
+    fee_dict["created_at"] = fee_dict["created_at"].isoformat()
+    await db.fees.insert_one(fee_dict)
+    return fee_dict
+
+@api_router.post("/fees/electricity")
+async def create_electricity_bill(student_id: str, units: float, due_date: str, current_user: dict = Depends(require_admin)):
+    amount = units * ELECTRICITY_RATE
+    fee = Fee(
+        student_id=student_id,
+        fee_type="electricity",
+        amount=amount,
+        due_date=due_date,
+        description=f"Electricity bill for {units} units @ ₹{ELECTRICITY_RATE}/unit",
+        electricity_units=units
+    )
+    fee_dict = fee.model_dump()
+    fee_dict["created_at"] = fee_dict["created_at"].isoformat()
+    await db.fees.insert_one(fee_dict)
+    return fee_dict
+
+@api_router.post("/fees/{fee_id}/pay")
+async def pay_fee(fee_id: str, payment: FeePayment, current_user: dict = Depends(get_current_user)):
+    fee = await db.fees.find_one({"id": fee_id}, {"_id": 0})
+    if not fee:
+        raise HTTPException(status_code=404, detail="Fee not found")
+    
+    await db.fees.update_one(
+        {"id": fee_id},
+        {"$set": {"status": "paid", "paid_date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}}
+    )
+    
+    # Simulated WhatsApp notification for payment confirmation
+    student = await db.students.find_one({"id": fee["student_id"]}, {"_id": 0})
+    if student:
+        notification = Notification(
+            recipient_type="parent",
+            recipient_id=student["id"],
+            message=f"Payment received: ₹{fee['amount']} for {fee['fee_type']}. Thank you!",
+            notification_type="payment"
+        )
+        notif_dict = notification.model_dump()
+        notif_dict["created_at"] = notif_dict["created_at"].isoformat()
+        await db.notifications.insert_one(notif_dict)
+    
+    return {"message": "Payment recorded successfully. Confirmation sent via WhatsApp (simulated)."}
+
+@api_router.get("/fees/dues")
+async def get_fee_dues(current_user: dict = Depends(get_current_user)):
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    
+    # Update overdue fees
+    await db.fees.update_many(
+        {"status": "pending", "due_date": {"$lt": today}},
+        {"$set": {"status": "overdue"}}
+    )
+    
+    pending_fees = await db.fees.find({"status": {"$in": ["pending", "overdue"]}}, {"_id": 0}).to_list(1000)
+    total_pending = sum(f["amount"] for f in pending_fees if f["status"] == "pending")
+    total_overdue = sum(f["amount"] for f in pending_fees if f["status"] == "overdue")
+    
+    return {
+        "pending_count": len([f for f in pending_fees if f["status"] == "pending"]),
+        "overdue_count": len([f for f in pending_fees if f["status"] == "overdue"]),
+        "total_pending": total_pending,
+        "total_overdue": total_overdue,
+        "fees": pending_fees
+    }
+
+# ============== ATTENDANCE ROUTES ==============
+
+@api_router.get("/attendance", response_model=List[dict])
+async def get_attendance(student_id: Optional[str] = None, date: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    query = {}
+    if student_id:
+        query["student_id"] = student_id
+    if date:
+        query["date"] = date
+    attendance = await db.attendance.find(query, {"_id": 0}).to_list(1000)
+    return attendance
+
+@api_router.post("/attendance")
+async def create_attendance(attendance_data: AttendanceCreate, current_user: dict = Depends(require_admin)):
+    attendance = Attendance(**attendance_data.model_dump())
+    attendance_dict = attendance.model_dump()
+    attendance_dict["created_at"] = attendance_dict["created_at"].isoformat()
+    await db.attendance.insert_one(attendance_dict)
+    return attendance_dict
+
+@api_router.post("/attendance/biometric")
+async def biometric_attendance(data: BiometricData):
+    """API endpoint for biometric device integration (ZKTeco, eSSL)"""
+    # Find student by biometric/employee ID
+    student = await db.students.find_one({"college_id": data.employee_id}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found for this biometric ID")
+    
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    existing = await db.attendance.find_one({"student_id": student["id"], "date": today}, {"_id": 0})
+    
+    if existing:
+        # Update check-out time
+        await db.attendance.update_one(
+            {"id": existing["id"]},
+            {"$set": {"check_out_time": data.timestamp}}
+        )
+    else:
+        # Create new attendance record
+        attendance = Attendance(
+            student_id=student["id"],
+            date=today,
+            check_in_time=data.timestamp,
+            status="present",
+            biometric_id=data.employee_id
+        )
+        attendance_dict = attendance.model_dump()
+        attendance_dict["created_at"] = attendance_dict["created_at"].isoformat()
+        await db.attendance.insert_one(attendance_dict)
+    
+    return {"message": "Attendance recorded", "student_id": student["id"]}
+
+@api_router.get("/attendance/report")
+async def attendance_report(date: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    if not date:
+        date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    
+    total_students = await db.students.count_documents({"is_active": True})
+    attendance_records = await db.attendance.find({"date": date}, {"_id": 0}).to_list(1000)
+    
+    present = len([a for a in attendance_records if a["status"] == "present"])
+    absent = total_students - present
+    on_leave = len([a for a in attendance_records if a["status"] == "leave"])
+    
+    return {
+        "date": date,
+        "total_students": total_students,
+        "present": present,
+        "absent": absent,
+        "on_leave": on_leave,
+        "attendance_percentage": round((present / total_students * 100) if total_students > 0 else 0, 2)
+    }
+
+# ============== MESS MENU ROUTES ==============
+
+@api_router.get("/mess-menu", response_model=List[dict])
+async def get_mess_menu(current_user: dict = Depends(get_current_user)):
+    menu = await db.mess_menu.find({}, {"_id": 0}).to_list(7)
+    return menu
+
+@api_router.post("/mess-menu")
+async def create_or_update_menu(menu_data: MessMenuCreate, current_user: dict = Depends(require_admin)):
+    existing = await db.mess_menu.find_one({"day": menu_data.day.lower()})
+    
+    menu = MessMenu(**menu_data.model_dump())
+    menu.day = menu.day.lower()
+    menu_dict = menu.model_dump()
+    menu_dict["updated_at"] = menu_dict["updated_at"].isoformat()
+    
+    if existing:
+        await db.mess_menu.update_one({"day": menu_data.day.lower()}, {"$set": menu_dict})
+    else:
+        await db.mess_menu.insert_one(menu_dict)
+    
+    return menu_dict
+
+@api_router.delete("/mess-menu/{day}")
+async def delete_menu(day: str, current_user: dict = Depends(require_admin)):
+    result = await db.mess_menu.delete_one({"day": day.lower()})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Menu not found")
+    return {"message": "Menu deleted successfully"}
+
+# ============== LEAVE ROUTES ==============
+
+@api_router.get("/leaves", response_model=List[dict])
+async def get_leaves(student_id: Optional[str] = None, status: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    query = {}
+    if student_id:
+        query["student_id"] = student_id
+    if status:
+        query["status"] = status
+    leaves = await db.leaves.find(query, {"_id": 0}).to_list(1000)
+    return leaves
+
+@api_router.post("/leaves")
+async def create_leave(leave_data: LeaveCreate, current_user: dict = Depends(get_current_user)):
+    leave = Leave(**leave_data.model_dump())
+    leave_dict = leave.model_dump()
+    leave_dict["created_at"] = leave_dict["created_at"].isoformat()
+    await db.leaves.insert_one(leave_dict)
+    return leave_dict
+
+@api_router.put("/leaves/{leave_id}/approve")
+async def approve_leave(leave_id: str, current_user: dict = Depends(require_admin)):
+    leave = await db.leaves.find_one({"id": leave_id}, {"_id": 0})
+    if not leave:
+        raise HTTPException(status_code=404, detail="Leave not found")
+    
+    await db.leaves.update_one(
+        {"id": leave_id},
+        {"$set": {"status": "approved", "approved_by": current_user["id"]}}
+    )
+    
+    # Simulated WhatsApp notification to parent
+    student = await db.students.find_one({"id": leave["student_id"]}, {"_id": 0})
+    if student:
+        notification = Notification(
+            recipient_type="parent",
+            recipient_id=student["id"],
+            message=f"Leave approved for {student['name']} from {leave['start_date']} to {leave['end_date']}",
+            notification_type="leave"
+        )
+        notif_dict = notification.model_dump()
+        notif_dict["created_at"] = notif_dict["created_at"].isoformat()
+        await db.notifications.insert_one(notif_dict)
+    
+    return {"message": "Leave approved. Notification sent to parent (simulated)."}
+
+@api_router.put("/leaves/{leave_id}/reject")
+async def reject_leave(leave_id: str, current_user: dict = Depends(require_admin)):
+    result = await db.leaves.update_one(
+        {"id": leave_id},
+        {"$set": {"status": "rejected", "approved_by": current_user["id"]}}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Leave not found")
+    return {"message": "Leave rejected"}
+
+# ============== NOTIFICATION ROUTES ==============
+
+@api_router.get("/notifications", response_model=List[dict])
+async def get_notifications(current_user: dict = Depends(get_current_user)):
+    notifications = await db.notifications.find({}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return notifications
+
+# ============== DASHBOARD ROUTES ==============
+
+@api_router.get("/dashboard/stats")
+async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
+    total_students = await db.students.count_documents({"is_active": True})
+    total_rooms = await db.rooms.count_documents({})
+    occupied_rooms = await db.rooms.count_documents({"current_occupancy": {"$gt": 0}})
+    available_rooms = await db.rooms.count_documents({"is_available": True, "current_occupancy": 0})
+    
+    # Fee stats
+    pending_fees = await db.fees.find({"status": "pending"}, {"_id": 0}).to_list(1000)
+    overdue_fees = await db.fees.find({"status": "overdue"}, {"_id": 0}).to_list(1000)
+    total_pending = sum(f["amount"] for f in pending_fees)
+    total_overdue = sum(f["amount"] for f in overdue_fees)
+    
+    # Today's attendance
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    present_today = await db.attendance.count_documents({"date": today, "status": "present"})
+    
+    # Pending leaves
+    pending_leaves = await db.leaves.count_documents({"status": "pending"})
+    
+    return {
+        "total_students": total_students,
+        "total_rooms": total_rooms,
+        "occupied_rooms": occupied_rooms,
+        "available_rooms": available_rooms,
+        "occupancy_rate": round((occupied_rooms / total_rooms * 100) if total_rooms > 0 else 0, 2),
+        "present_today": present_today,
+        "attendance_rate": round((present_today / total_students * 100) if total_students > 0 else 0, 2),
+        "pending_fees_count": len(pending_fees),
+        "overdue_fees_count": len(overdue_fees),
+        "total_pending_amount": total_pending,
+        "total_overdue_amount": total_overdue,
+        "pending_leaves": pending_leaves
+    }
+
+@api_router.get("/dashboard/recent-activities")
+async def get_recent_activities(current_user: dict = Depends(get_current_user)):
+    activities = []
+    
+    # Recent students
+    recent_students = await db.students.find({}, {"_id": 0}).sort("created_at", -1).to_list(5)
+    for s in recent_students:
+        activities.append({"type": "student_registered", "message": f"New student: {s['name']}", "timestamp": s.get("created_at", "")})
+    
+    # Recent payments
+    recent_payments = await db.fees.find({"status": "paid"}, {"_id": 0}).sort("paid_date", -1).to_list(5)
+    for p in recent_payments:
+        activities.append({"type": "payment", "message": f"Payment received: ₹{p['amount']}", "timestamp": p.get("paid_date", "")})
+    
+    # Recent leaves
+    recent_leaves = await db.leaves.find({}, {"_id": 0}).sort("created_at", -1).to_list(5)
+    for l in recent_leaves:
+        activities.append({"type": "leave", "message": f"Leave request: {l['status']}", "timestamp": l.get("created_at", "")})
+    
+    return sorted(activities, key=lambda x: x.get("timestamp", ""), reverse=True)[:10]
+
+# ============== SEED DATA ==============
+
+@api_router.post("/seed")
+async def seed_data():
+    """Seed initial data for demo"""
+    # Check if already seeded
+    existing_admin = await db.users.find_one({"email": "admin@hms.com"})
+    if existing_admin:
+        return {"message": "Data already seeded"}
+    
+    # Create admin user
+    admin = User(email="admin@hms.com", name="Admin User", role="admin")
+    admin_dict = admin.model_dump()
+    admin_dict["password_hash"] = hash_password("admin123")
+    admin_dict["created_at"] = admin_dict["created_at"].isoformat()
+    await db.users.insert_one(admin_dict)
+    
+    # Create buildings
+    buildings_data = [
+        {"name": "Block A - Boys Hostel", "total_floors": 4, "address": "North Campus"},
+        {"name": "Block B - Girls Hostel", "total_floors": 4, "address": "South Campus"}
+    ]
+    buildings = []
+    for b in buildings_data:
+        building = Building(**b)
+        building_dict = building.model_dump()
+        building_dict["created_at"] = building_dict["created_at"].isoformat()
+        await db.buildings.insert_one(building_dict)
+        buildings.append(building_dict)
+    
+    # Create floors and rooms
+    for building in buildings:
+        for floor_num in range(1, building["total_floors"] + 1):
+            floor = Floor(building_id=building["id"], floor_number=floor_num, name=f"Floor {floor_num}")
+            floor_dict = floor.model_dump()
+            await db.floors.insert_one(floor_dict)
+            
+            # Create 5 rooms per floor
+            for room_num in range(1, 6):
+                room = Room(
+                    building_id=building["id"],
+                    floor_id=floor_dict["id"],
+                    room_number=f"{floor_num}0{room_num}",
+                    capacity=2,
+                    room_type="shared",
+                    rent_amount=5000.0
+                )
+                room_dict = room.model_dump()
+                await db.rooms.insert_one(room_dict)
+    
+    # Create sample students
+    students_data = [
+        {"name": "Rahul Sharma", "email": "rahul@student.com", "mobile": "9876543210", "parent_name": "Mr. Sharma", "parent_mobile": "9876543211", "address": "Delhi", "college_id": "STU001"},
+        {"name": "Priya Patel", "email": "priya@student.com", "mobile": "9876543212", "parent_name": "Mr. Patel", "parent_mobile": "9876543213", "address": "Mumbai", "college_id": "STU002"},
+        {"name": "Amit Kumar", "email": "amit@student.com", "mobile": "9876543214", "parent_name": "Mr. Kumar", "parent_mobile": "9876543215", "address": "Bangalore", "college_id": "STU003"}
+    ]
+    
+    for s in students_data:
+        student = Student(**s)
+        student_dict = student.model_dump()
+        student_dict["created_at"] = student_dict["created_at"].isoformat()
+        await db.students.insert_one(student_dict)
+        
+        # Create user for student
+        user = User(email=s["email"], name=s["name"], role="student")
+        user_dict = user.model_dump()
+        user_dict["password_hash"] = hash_password("student123")
+        user_dict["created_at"] = user_dict["created_at"].isoformat()
+        await db.users.insert_one(user_dict)
+    
+    # Create mess menu
+    menu_data = [
+        {"day": "monday", "breakfast": "Poha, Tea", "lunch": "Dal, Rice, Roti, Sabzi", "snacks": "Samosa, Tea", "dinner": "Paneer Curry, Roti, Rice"},
+        {"day": "tuesday", "breakfast": "Idli, Sambar", "lunch": "Rajma, Rice, Roti", "snacks": "Pakora, Coffee", "dinner": "Dal Makhani, Naan"},
+        {"day": "wednesday", "breakfast": "Paratha, Curd", "lunch": "Chole, Rice, Roti", "snacks": "Bread Pakora", "dinner": "Mix Veg, Roti, Rice"},
+        {"day": "thursday", "breakfast": "Upma, Tea", "lunch": "Kadhi, Rice, Roti", "snacks": "Vada Pav", "dinner": "Aloo Gobi, Roti"},
+        {"day": "friday", "breakfast": "Dosa, Chutney", "lunch": "Dal Fry, Rice, Roti", "snacks": "Cutlet, Tea", "dinner": "Palak Paneer, Roti"},
+        {"day": "saturday", "breakfast": "Chole Bhature", "lunch": "Biryani, Raita", "snacks": "Pav Bhaji", "dinner": "Malai Kofta, Naan"},
+        {"day": "sunday", "breakfast": "Puri, Aloo", "lunch": "Special Thali", "snacks": "Ice Cream", "dinner": "Shahi Paneer, Butter Naan"}
+    ]
+    
+    for m in menu_data:
+        menu = MessMenu(**m)
+        menu_dict = menu.model_dump()
+        menu_dict["updated_at"] = menu_dict["updated_at"].isoformat()
+        await db.mess_menu.insert_one(menu_dict)
+    
+    return {"message": "Demo data seeded successfully", "admin_credentials": {"email": "admin@hms.com", "password": "admin123"}}
 
 # Include the router in the main app
 app.include_router(api_router)
