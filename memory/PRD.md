@@ -1,156 +1,102 @@
-# Hostel Management System (HMS) - PRD
+# Hostel Management System (HMS) - Product Requirements Document
 
 ## Original Problem Statement
-Build a comprehensive Hostel Management System (HMS) - a web-based application for managing hostel operations including:
-- Student Registration & Onboarding
-- Advanced Fee Collection with electricity billing at ₹13/unit
-- Room Management (buildings, floors, rooms)
-- Mess Menu Management (weekly CRUD)
-- Biometric Attendance Integration API
-- Leave Management with WhatsApp notifications (simulated)
+Build a full-stack Hostel Management System with modules for:
+1. Automated Student Onboarding & Credential Generation (Gmail SMTP)
+2. Admin Dashboard & Room/Fee/Attendance/Leave Management
+3. Enhanced Attendance System (Live, Historical, Student views)
+4. Dedicated Student Panel (Profile, Mess Menu, Self-Attendance, Leave application)
+5. Payment & Leave Management module (Registration Date as monthly Due Date with Red/Yellow/Green status)
+
+## Tech Stack
+- **Frontend**: React.js, Tailwind CSS, Shadcn UI, Phosphor Icons, Recharts
+- **Backend**: FastAPI, Motor (Async MongoDB), JWT Auth, Python smtplib
+- **Database**: MongoDB (environment constraint - user originally requested MySQL)
 
 ## Architecture
-- **Frontend**: React with Shadcn UI components, TailwindCSS
-- **Backend**: FastAPI (Python)
-- **Database**: MongoDB
-- **Authentication**: JWT-based with admin/student roles
-- **Design**: Swiss & High-Contrast with Chivo/IBM Plex Sans fonts
+```
+/app/
+├── backend/
+│   ├── server.py              # Monolithic FastAPI (all routes, models, auth, SMTP)
+│   ├── requirements.txt
+│   ├── tests/test_payments.py
+│   └── .env                   # JWT_SECRET, MONGO_URL, EMAIL_APP_PASSWORD
+├── frontend/
+│   ├── src/
+│   │   ├── App.js             # All routes (admin + student)
+│   │   ├── lib/api.js         # Axios API layer
+│   │   ├── context/AuthContext.js
+│   │   ├── components/Layout.js        # Admin sidebar
+│   │   ├── components/StudentLayout.js # Student sidebar
+│   │   ├── pages/             # Admin pages
+│   │   │   ├── Dashboard.js, Students.js, Rooms.js, Fees.js
+│   │   │   ├── Attendance.js, MessMenu.js, Leaves.js, Buildings.js
+│   │   │   └── PaymentDashboard.js
+│   │   └── pages/student/     # Student pages
+│   │       ├── StudentProfile.js, StudentMessMenu.js
+│   │       ├── StudentAttendance.js, StudentLeaves.js
+│   │       └── StudentPayments.js
+│   └── .env                   # REACT_APP_BACKEND_URL
+```
 
-## User Personas
-1. **Admin/Warden**: Full access to all modules, can manage students, rooms, fees, attendance
-2. **Student**: Can view own profile, fees, attendance, submit leave requests
-3. **Mess Manager**: Can update weekly mess menu (future role expansion)
-4. **Parents**: Receive notifications (WhatsApp - simulated)
+## Completed Features (as of March 23, 2026)
 
-## Core Requirements (Static)
-- [x] User authentication with JWT tokens
-- [x] Role-based access control (admin/student)
-- [x] Student CRUD operations with auto-generated credentials
-- [x] Building/Floor/Room hierarchy management
-- [x] Room allocation to students
-- [x] Fee management (rent, mess, electricity, security deposit)
-- [x] Electricity billing at ₹13/unit
-- [x] Manual attendance entry
-- [x] Biometric API endpoint (ready for device integration)
-- [x] Weekly mess menu CRUD
-- [x] Leave request submission and approval
-- [x] Dashboard with stats and alerts
+### Phase 1: Core HMS MVP
+- JWT authentication with admin/student roles
+- CRUD for Students, Rooms, Buildings, Floors, Fees
+- Dashboard with stats overview
+- Admin sidebar navigation
 
-## What's Been Implemented (Jan 2026)
+### Phase 2: Enhanced Attendance
+- Daily attendance view with toggle per student
+- Bulk attendance update
+- Monthly calendar view per student
+- Attendance reports with stats
 
-### Backend APIs
-- Auth: `/api/auth/login`, `/api/auth/register`, `/api/auth/me`
-- Students: Full CRUD at `/api/students`
-- Buildings: Full CRUD at `/api/buildings`
-- Floors: CRUD at `/api/floors`
-- Rooms: CRUD + allocation at `/api/rooms`
-- Fees: CRUD + electricity billing at `/api/fees`
-- Attendance: CRUD + biometric endpoint at `/api/attendance`
-- Mess Menu: CRUD at `/api/mess-menu`
-- Leaves: CRUD + approve/reject at `/api/leaves`
-- Dashboard: Stats + activities at `/api/dashboard`
-- Seed data: `/api/seed`
+### Phase 3: Student Onboarding & Dashboard
+- Automated credential generation (email=login, mobile=password)
+- Gmail SMTP welcome emails with credentials
+- Force password change on first login
+- Student Portal: Profile, Mess Menu (read-only), Self-Attendance, Leave Application
 
-### Frontend Pages
-- Login page with demo credentials
-- Dashboard with stats cards, alerts, quick actions
-- Students management (list, add, edit, view, delete)
-- Rooms management (grid view, allocation, building/floor filters)
-- Fees management (invoices, electricity bills, payments)
-- Attendance tracking (manual entry, date filter, biometric info)
-- Mess Menu (weekly view, today highlight, edit per day)
-- Leave Management (request, approve, reject)
-- Buildings management (accordion view with floors)
+### Phase 4: Payment & Leave Management (COMPLETED)
+- Admin Payment Dashboard (`/payments`) with:
+  - Summary cards: Total Students, Overdue (Red), Upcoming (Yellow), Paid (Green), Collected
+  - Collection rate progress bar
+  - Student table with color-coded status badges
+  - Search by name/email, filter by status
+  - Record Payment modal (student, month, year, amount, method)
+  - Student payment history drill-down modal
+  - Archive view with year/month filter
+- Student Payments page (`/student/payments`) with:
+  - Payment countdown card showing days remaining/overdue
+  - Monthly Fee, Due Day, Next Due Date, Total Paid info cards
+  - Payment history table
+- Backend payment logic based on registration date as monthly due day
 
-### Demo Data
-- 1 Admin user (admin@hms.com / admin123)
-- 3 Sample students (Rahul, Priya, Amit)
-- 2 Buildings (Boys & Girls Hostel, 4 floors each)
-- 40 Rooms (5 per floor)
-- 7-day mess menu
+## Credentials
+- **Admin**: admin@hms.com / admin123
+- **Student**: rahul@student.com / student123
 
-## Prioritized Backlog
+## Key API Endpoints
+- POST `/api/auth/login` - Authentication
+- GET/POST `/api/students` - Student CRUD
+- POST `/api/attendance/toggle` - Toggle attendance
+- GET `/api/payments/dashboard` - Admin payment overview
+- POST `/api/payments/record` - Record monthly payment
+- GET `/api/student/payments` - Student payment countdown view
+- GET `/api/payments/student/{id}/history` - Payment history drill-down
+- GET `/api/payments/archive` - Archived payment records
 
-### P0 (Critical)
-- None remaining
+## Upcoming Tasks (P1)
+- Export functionality (PDF/Excel attendance reports)
+- Real-time notifications for leave approval
+- Payment receipt download
 
-### P1 (High Priority)
-- [ ] Real WhatsApp API integration (Twilio)
-- [ ] Real biometric device integration (ZKTeco/eSSL)
-- [ ] Email notifications for credentials
+## Future/Backlog Tasks (P2)
+- Geofence/WiFi validation for self-attendance
+- Real biometric device sync (ZKTeco/eSSL)
+- Attendance notifications for absent students (WhatsApp integration)
 
-### P2 (Medium Priority)
-- [ ] Student self-service portal
-- [ ] Parent login and view access
-- [ ] Payment gateway integration
-- [ ] Reports and analytics dashboard
-- [ ] Export to PDF/Excel
-
-### P3 (Nice to Have)
-- [ ] Mobile app
-- [ ] Dark mode toggle
-- [ ] Mess feedback system
-- [ ] Complaint management
-- [ ] Visitor management
-
-## Next Tasks
-1. Integrate real WhatsApp API for notifications
-2. Add payment gateway (Razorpay/Stripe)
-3. Build student self-service portal
-4. Add reports/analytics with charts
-5. Implement real biometric device sync
-
----
-
-## Update: Student Onboarding & Dashboard (Jan 2026)
-
-### Automated Credential Generation
-- Email used as username
-- Mobile number used as initial password
-- force_password_change flag set to true on creation
-- Welcome email sent via Gmail SMTP with:
-  - Professional HTML email template
-  - Login credentials (email/mobile)
-  - Login URL
-  - Security warning about password change
-
-### Force Password Change
-- Users with force_password_change=true redirected to /change-password
-- Cannot access any other page until password changed
-- Flag cleared after successful password change
-
-### Student Dashboard Features
-
-1. **Student Profile**
-   - Personal details (name, email, mobile, address)
-   - Guardian information (parent name, mobile)
-   - Room allocation details (room number, floor, building, rent)
-   - Payment history with outstanding balance
-   - Change password modal
-
-2. **Mess Menu (Read-Only)**
-   - Weekly menu table format
-   - Today's menu highlighted
-   - No edit buttons for students
-   - Info notice about read-only access
-
-3. **Self Attendance**
-   - Mark daily attendance (with optional geolocation)
-   - View attendance history
-   - Attendance stats (present/absent/percentage)
-   - Progress bar for attendance rate
-
-4. **Leave Application**
-   - Apply for leave with:
-     - Leave type (casual/medical/emergency)
-     - Date range (from-to)
-     - Reason
-     - Destination address
-   - Status tracker (pending/approved/rejected)
-   - Leave history table
-   - Status guide for students
-
-### Email Configuration
-- Sender: akash109saini@gmail.com
-- Gmail SMTP with app password
-- Professional HTML template with hostel branding
+## Refactoring Notes
+- `server.py` is 1800+ lines - consider splitting into route modules as app grows
