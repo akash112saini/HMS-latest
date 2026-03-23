@@ -32,8 +32,8 @@ export default function Rooms() {
   const [floors, setFloors] = useState([]);
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedBuilding, setSelectedBuilding] = useState('');
-  const [selectedFloor, setSelectedFloor] = useState('');
+  const [selectedBuilding, setSelectedBuilding] = useState('all');
+  const [selectedFloor, setSelectedFloor] = useState('all');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAllocateModal, setShowAllocateModal] = useState(false);
   const [selectedRoom, setSelectedRoom] = useState(null);
@@ -53,8 +53,11 @@ export default function Rooms() {
   }, []);
 
   useEffect(() => {
-    if (selectedBuilding) {
+    if (selectedBuilding && selectedBuilding !== 'all') {
       fetchFloors(selectedBuilding);
+    } else {
+      setFloors([]);
+      setSelectedFloor('all');
     }
   }, [selectedBuilding]);
 
@@ -147,8 +150,8 @@ export default function Rooms() {
   };
 
   const filteredRooms = rooms.filter((room) => {
-    if (selectedBuilding && room.building_id !== selectedBuilding) return false;
-    if (selectedFloor && room.floor_id !== selectedFloor) return false;
+    if (selectedBuilding !== 'all' && room.building_id !== selectedBuilding) return false;
+    if (selectedFloor !== 'all' && room.floor_id !== selectedFloor) return false;
     return true;
   });
 
@@ -194,7 +197,7 @@ export default function Rooms() {
                   <SelectValue placeholder="All Buildings" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All Buildings</SelectItem>
+                  <SelectItem value="all">All Buildings</SelectItem>
                   {buildings.map((building) => (
                     <SelectItem key={building.id} value={building.id}>
                       {building.name}
@@ -204,7 +207,7 @@ export default function Rooms() {
               </Select>
             </div>
 
-            {selectedBuilding && floors.length > 0 && (
+            {selectedBuilding && selectedBuilding !== 'all' && floors.length > 0 && (
               <div className="w-64">
                 <Label className="mb-2 block">Floor</Label>
                 <Select value={selectedFloor} onValueChange={setSelectedFloor}>
@@ -212,7 +215,7 @@ export default function Rooms() {
                     <SelectValue placeholder="All Floors" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">All Floors</SelectItem>
+                    <SelectItem value="all">All Floors</SelectItem>
                     {floors.map((floor) => (
                       <SelectItem key={floor.id} value={floor.id}>
                         {floor.name || `Floor ${floor.floor_number}`}
@@ -476,7 +479,7 @@ export default function Rooms() {
                 </SelectTrigger>
                 <SelectContent>
                   {unallocatedStudents.length === 0 ? (
-                    <SelectItem value="" disabled>No unallocated students</SelectItem>
+                    <SelectItem value="none" disabled>No unallocated students</SelectItem>
                   ) : (
                     unallocatedStudents.map((student) => (
                       <SelectItem key={student.id} value={student.id}>
