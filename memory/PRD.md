@@ -99,3 +99,58 @@ Build a comprehensive Hostel Management System (HMS) - a web-based application f
 3. Build student self-service portal
 4. Add reports/analytics with charts
 5. Implement real biometric device sync
+
+---
+
+## Update: Student Onboarding & Dashboard (Jan 2026)
+
+### Automated Credential Generation
+- Email used as username
+- Mobile number used as initial password
+- force_password_change flag set to true on creation
+- Welcome email sent via Gmail SMTP with:
+  - Professional HTML email template
+  - Login credentials (email/mobile)
+  - Login URL
+  - Security warning about password change
+
+### Force Password Change
+- Users with force_password_change=true redirected to /change-password
+- Cannot access any other page until password changed
+- Flag cleared after successful password change
+
+### Student Dashboard Features
+
+1. **Student Profile**
+   - Personal details (name, email, mobile, address)
+   - Guardian information (parent name, mobile)
+   - Room allocation details (room number, floor, building, rent)
+   - Payment history with outstanding balance
+   - Change password modal
+
+2. **Mess Menu (Read-Only)**
+   - Weekly menu table format
+   - Today's menu highlighted
+   - No edit buttons for students
+   - Info notice about read-only access
+
+3. **Self Attendance**
+   - Mark daily attendance (with optional geolocation)
+   - View attendance history
+   - Attendance stats (present/absent/percentage)
+   - Progress bar for attendance rate
+
+4. **Leave Application**
+   - Apply for leave with:
+     - Leave type (casual/medical/emergency)
+     - Date range (from-to)
+     - Reason
+     - Destination address
+   - Status tracker (pending/approved/rejected)
+   - Leave history table
+   - Status guide for students
+
+### Email Configuration
+- Sender: akash109saini@gmail.com
+- Gmail SMTP with app password
+- Professional HTML template with hostel branding
