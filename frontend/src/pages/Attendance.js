@@ -40,7 +40,7 @@ const MONTHS = [
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function Attendance() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
   const [students, setStudents] = useState([]);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -244,7 +244,7 @@ export default function Attendance() {
             {isToday ? 'Live attendance tracking' : `Historical records for ${formatDate(selectedDate)}`}
           </p>
         </div>
-        {isAdmin() && isToday && (
+        {hasPermission('mark_attendance') && isToday && (
           <Button 
             onClick={handleMarkAllPresent}
             className="rounded-full"
@@ -417,7 +417,7 @@ export default function Attendance() {
                     </div>
 
                     {/* Checkbox */}
-                    {isAdmin() && (
+                    {hasPermission('mark_attendance') && (
                       <div className="flex items-center">
                         <Checkbox
                           id={`attendance-${student.student_id}`}

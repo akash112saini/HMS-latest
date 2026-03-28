@@ -34,7 +34,7 @@ const MEAL_ICONS = {
 };
 
 export default function MessMenu() {
-  const { isAdmin } = useAuth();
+  const { hasPermission } = useAuth();
   const [menu, setMenu] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -199,7 +199,7 @@ export default function MessMenu() {
                       );
                     })}
                     
-                    {isAdmin() && (
+                    {hasPermission('manage_mess') && (
                       <Button 
                         variant="ghost" 
                         size="sm" 
@@ -217,7 +217,7 @@ export default function MessMenu() {
                     <p className="text-sm text-muted-foreground text-center py-4">
                       No menu set
                     </p>
-                    {isAdmin() && (
+                    {hasPermission('manage_mess') && (
                       <Button 
                         variant="outline" 
                         size="sm" 

@@ -24,21 +24,22 @@ import {
   Buildings,
   ClipboardText,
 } from '@phosphor-icons/react';
+import TermsFloatingButton from './TermsFloatingButton';
 
 const navItems = [
-  { path: '/dashboard', label: 'Dashboard', icon: House },
-  { path: '/students', label: 'Students', icon: Users },
-  { path: '/rooms', label: 'Rooms', icon: Door },
-  { path: '/fees', label: 'Fees', icon: CurrencyInr },
-  { path: '/attendance', label: 'Attendance', icon: Calendar },
-  { path: '/mess-menu', label: 'Mess Menu', icon: ForkKnife },
-  { path: '/leaves', label: 'Leaves', icon: ClipboardText },
-  { path: '/payments', label: 'Payments', icon: CurrencyInr },
-  { path: '/buildings', label: 'Buildings', icon: Buildings },
+  { path: '/dashboard', label: 'Dashboard', icon: House, permission: 'view_reports' },
+  { path: '/students', label: 'Students', icon: Users, permission: 'view_students' },
+  { path: '/rooms', label: 'Rooms', icon: Door, permission: 'view_rooms' },
+  { path: '/attendance', label: 'Attendance', icon: Calendar, permission: 'view_attendance' },
+  { path: '/mess-menu', label: 'Mess Menu', icon: ForkKnife, permission: 'view_reports' },
+  { path: '/leaves', label: 'Leaves', icon: ClipboardText, permission: 'view_attendance' },
+  { path: '/buildings', label: 'Buildings', icon: Buildings, permission: 'view_rooms' },
+  { path: '/staff', label: 'Staff Tracking', icon: Users, permission: 'view_staff' },
+  { path: '/terms', label: 'Terms & Conditions', icon: ClipboardText, permission: 'manage_settings' },
 ];
 
 export const Layout = ({ children }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -69,14 +70,14 @@ export const Layout = ({ children }) => {
               <Buildings className="w-6 h-6 text-primary-foreground" weight="bold" />
             </div>
             <div>
-              <h1 className="font-heading text-lg font-bold tracking-tight">HMS</h1>
-              <p className="text-xs text-muted-foreground">Hostel Management</p>
+              <h1 className="font-heading text-lg font-bold tracking-tight">Sai Residency</h1>
+              <p className="text-xs text-muted-foreground">Premium Hostel Living</p>
             </div>
           </Link>
         </div>
 
         <nav className="sidebar-nav" data-testid="sidebar-nav">
-          {navItems.map((item) => {
+          {navItems.filter(item => !item.permission || hasPermission(item.permission)).map((item) => {
             const Icon = item.icon;
             const isActive = location.pathname === item.path;
             return (
@@ -169,6 +170,8 @@ export const Layout = ({ children }) => {
           {children}
         </main>
       </div>
+
+      <TermsFloatingButton />
     </div>
   );
 };

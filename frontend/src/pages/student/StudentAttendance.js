@@ -33,7 +33,6 @@ export default function StudentAttendance() {
   const { user } = useAuth();
   const [attendanceData, setAttendanceData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [marking, setMarking] = useState(false);
 
   useEffect(() => {
     fetchAttendance();
@@ -47,38 +46,6 @@ export default function StudentAttendance() {
       toast.error('Failed to load attendance');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleMarkAttendance = async () => {
-    setMarking(true);
-    try {
-      // Get current location (optional)
-      let locationData = {};
-      if (navigator.geolocation) {
-        try {
-          const position = await new Promise((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, {
-              timeout: 5000,
-              enableHighAccuracy: true
-            });
-          });
-          locationData = {
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude
-          };
-        } catch (geoError) {
-          console.log('Geolocation not available:', geoError);
-        }
-      }
-
-      await studentDashboardAPI.markAttendance(locationData);
-      toast.success('Attendance marked successfully!');
-      fetchAttendance();
-    } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to mark attendance');
-    } finally {
-      setMarking(false);
     }
   };
 
@@ -151,39 +118,7 @@ export default function StudentAttendance() {
                 </>
               )}
             </div>
-            
-            {!today_marked && (
-              <Button 
-                onClick={handleMarkAttendance}
-                disabled={marking}
-                className="rounded-full"
-                data-testid="mark-attendance-btn"
-              >
-                {marking ? (
-                  <Spinner className="animate-spin mr-2" size={18} />
-                ) : (
-                  <Check size={18} className="mr-2" />
-                )}
-                Mark Present
-              </Button>
-            )}
           </div>
-
-          {!today_marked && (
-            <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-              <div className="flex items-start gap-3">
-                <Info size={20} className="text-blue-600 flex-shrink-0 mt-0.5" />
-                <div className="text-sm text-blue-800">
-                  <p className="font-medium mb-1">Self Attendance Guidelines:</p>
-                  <ul className="list-disc list-inside space-y-1 text-blue-700">
-                    <li>Mark attendance only when you are in the hostel premises</li>
-                    <li>Attendance can only be marked once per day</li>
-                    <li>False attendance may result in disciplinary action</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
         </CardContent>
       </Card>
 

@@ -26,7 +26,7 @@ import { toast } from 'sonner';
 import { Plus, Door, User, Spinner } from '@phosphor-icons/react';
 
 export default function Rooms() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
   const [rooms, setRooms] = useState([]);
   const [buildings, setBuildings] = useState([]);
   const [floors, setFloors] = useState([]);
@@ -174,7 +174,7 @@ export default function Rooms() {
           <h1 className="font-heading text-2xl font-bold">Rooms</h1>
           <p className="text-muted-foreground">Manage room allocation and occupancy</p>
         </div>
-        {isAdmin() && (
+        {hasPermission('manage_rooms') && (
           <Button 
             onClick={() => setShowAddModal(true)}
             className="rounded-full"
@@ -269,7 +269,7 @@ export default function Rooms() {
             </div>
           ) : filteredRooms.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
-              No rooms found. {isAdmin() && 'Click "Add Room" to create one.'}
+              No rooms found. {hasPermission('manage_rooms') && 'Click "Add Room" to create one.'}
             </div>
           ) : (
             <div className="room-grid">
@@ -280,7 +280,7 @@ export default function Rooms() {
                     key={room.id}
                     className={`room-cell ${status}`}
                     onClick={() => {
-                      if (isAdmin() && status !== 'occupied') {
+                      if (hasPermission('allocate_rooms') && status !== 'occupied') {
                         setSelectedRoom(room);
                         setShowAllocateModal(true);
                       }

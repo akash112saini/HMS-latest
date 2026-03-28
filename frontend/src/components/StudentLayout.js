@@ -22,13 +22,14 @@ import {
   Buildings,
   Lock,
 } from '@phosphor-icons/react';
+import TermsFloatingButton from './TermsFloatingButton';
 
 const studentNavItems = [
   { path: '/student/profile', label: 'My Profile', icon: User },
   { path: '/student/mess-menu', label: 'Mess Menu', icon: ForkKnife },
   { path: '/student/attendance', label: 'Attendance', icon: Calendar },
   { path: '/student/leaves', label: 'Leave Application', icon: ClipboardText },
-  { path: '/student/payments', label: 'Payments', icon: CurrencyInr },
+  { path: '/student/terms', label: 'Terms & Conditions', icon: ClipboardText },
 ];
 
 export const StudentLayout = ({ children }) => {
@@ -63,7 +64,7 @@ export const StudentLayout = ({ children }) => {
               <Buildings className="w-6 h-6 text-primary-foreground" weight="bold" />
             </div>
             <div>
-              <h1 className="font-heading text-lg font-bold tracking-tight">HMS</h1>
+              <h1 className="font-heading text-lg font-bold tracking-tight">Sai Residency</h1>
               <p className="text-xs text-muted-foreground">Student Portal</p>
             </div>
           </Link>
@@ -170,6 +171,8 @@ export const StudentLayout = ({ children }) => {
           {children}
         </main>
       </div>
+
+      <TermsFloatingButton />
     </div>
   );
 };

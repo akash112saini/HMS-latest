@@ -31,10 +31,10 @@ import {
   SelectValue,
 } from '../components/ui/select';
 import { toast } from 'sonner';
-import { Plus, MagnifyingGlass, Pencil, Trash, Eye, Spinner } from '@phosphor-icons/react';
+import { Plus, MagnifyingGlass, Pencil, Trash, Eye, Spinner, IdentificationCard, Buildings, MapPin, CurrencyInr, CreditCard, CalendarX } from '@phosphor-icons/react';
 
 export default function Students() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
   const [students, setStudents] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +42,8 @@ export default function Students() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState(null);
+  const [studentDetails, setStudentDetails] = useState(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -53,6 +55,7 @@ export default function Students() {
     college_id: '',
     room_id: '',
     admission_date: '',
+    gov_id_url: '',
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -125,6 +128,7 @@ export default function Students() {
       college_id: student.college_id || '',
       room_id: student.room_id || '',
       admission_date: student.admission_date || '',
+      gov_id_url: student.gov_id_url || '',
     });
     setShowAddModal(true);
   };
@@ -141,9 +145,18 @@ export default function Students() {
     }
   };
 
-  const handleView = (student) => {
+  const handleView = async (student) => {
     setSelectedStudent(student);
     setShowViewModal(true);
+    setLoadingDetails(true);
+    try {
+      const response = await studentsAPI.getOne(student.id);
+      setStudentDetails(response.data);
+    } catch (error) {
+      toast.error('Failed to load full student details');
+    } finally {
+      setLoadingDetails(false);
+    }
   };
 
   const resetForm = () => {
@@ -181,7 +194,7 @@ export default function Students() {
           <h1 className="font-heading text-2xl font-bold">Students</h1>
           <p className="text-muted-foreground">Manage student registrations</p>
         </div>
-        {isAdmin() && (
+        {hasPermission('create_students') && (
           <Button 
             onClick={() => { resetForm(); setShowAddModal(true); }}
             className="rounded-full"
@@ -257,26 +270,26 @@ export default function Students() {
                       >
                         <Eye size={18} />
                       </Button>
-                      {isAdmin() && (
-                        <>
-                          <Button 
-                            variant="ghost" 
-                            size="icon"
-                            onClick={() => handleEdit(student)}
-                            data-testid={`edit-${student.id}`}
-                          >
-                            <Pencil size={18} />
-                          </Button>
-                          <Button 
-                            variant="ghost" 
-                            size="icon"
-                            className="text-destructive"
-                            onClick={() => handleDelete(student.id)}
-                            data-testid={`delete-${student.id}`}
-                          >
-                            <Trash size={18} />
-                          </Button>
-                        </>
+                      {hasPermission('edit_students') && (
+                        <Button 
+                          variant="ghost" 
+                          size="icon"
+                          onClick={() => handleEdit(student)}
+                          data-testid={`edit-${student.id}`}
+                        >
+                          <Pencil size={18} />
+                        </Button>
+                      )}
+                      {hasPermission('delete_students') && (
+                        <Button 
+                          variant="ghost" 
+                          size="icon"
+                          className="text-destructive"
+                          onClick={() => handleDelete(student.id)}
+                          data-testid={`delete-${student.id}`}
+                        >
+                          <Trash size={18} />
+                        </Button>
                       )}
                     </div>
                   </TableCell>
@@ -408,6 +421,24 @@ export default function Students() {
                   data-testid="input-address"
                 />
               </div>
+
+              <div className="space-y-2 col-span-2">
+                <Label htmlFor="gov_id_url">Government ID (Photo/URL)</Label>
+                <div className="flex gap-2">
+                   <Input
+                    id="gov_id_url"
+                    name="gov_id_url"
+                    placeholder="Enter image URL or link to document"
+                    value={formData.gov_id_url}
+                    onChange={handleInputChange}
+                    data-testid="input-gov-id"
+                  />
+                  <Button type="button" variant="outline" size="icon" title="Upload Photo (Coming Soon)">
+                    <IdentificationCard size={18} />
+                  </Button>
+                </div>
+                <p className="text-[10px] text-muted-foreground italic">Optional: Upload or link to Aadhar/Passport/Voter ID</p>
+              </div>
             </div>
 
             <DialogFooter>
@@ -425,55 +456,120 @@ export default function Students() {
 
       {/* View Modal */}
       <Dialog open={showViewModal} onOpenChange={setShowViewModal}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-3xl overflow-y-auto max-h-[90vh]">
           <DialogHeader>
-            <DialogTitle className="font-heading">Student Details</DialogTitle>
+            <DialogTitle className="font-heading text-xl flex items-center gap-2">
+               <IdentificationCard size={24} className="text-primary" />
+               Student Profile: {selectedStudent?.name}
+            </DialogTitle>
           </DialogHeader>
 
-          {selectedStudent && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="label-overline">Name</p>
-                  <p className="font-medium">{selectedStudent.name}</p>
-                </div>
-                <div>
-                  <p className="label-overline">Email</p>
-                  <p className="font-medium">{selectedStudent.email}</p>
-                </div>
-                <div>
-                  <p className="label-overline">Mobile</p>
-                  <p className="font-medium">{selectedStudent.mobile}</p>
-                </div>
-                <div>
-                  <p className="label-overline">College ID</p>
-                  <p className="font-medium">{selectedStudent.college_id || '-'}</p>
-                </div>
-                <div>
-                  <p className="label-overline">Parent Name</p>
-                  <p className="font-medium">{selectedStudent.parent_name}</p>
-                </div>
-                <div>
-                  <p className="label-overline">Parent Mobile</p>
-                  <p className="font-medium">{selectedStudent.parent_mobile}</p>
-                </div>
-                <div>
-                  <p className="label-overline">Room</p>
-                  <p className="font-medium">{getRoomNumber(selectedStudent.room_id)}</p>
-                </div>
-                <div>
-                  <p className="label-overline">Admission Date</p>
-                  <p className="font-medium">{formatDate(selectedStudent.admission_date)}</p>
-                </div>
-                <div className="col-span-2">
-                  <p className="label-overline">Address</p>
-                  <p className="font-medium">{selectedStudent.address}</p>
-                </div>
+          {loadingDetails ? (
+            <div className="flex flex-col items-center justify-center py-12 gap-4">
+              <Spinner className="animate-spin text-primary" size={32} />
+              <p className="text-muted-foreground animate-pulse">Fetching detailed records...</p>
+            </div>
+          ) : studentDetails && (
+            <div className="space-y-6 pt-4">
+              {/* Header Info */}
+              <div className="flex items-center gap-6 p-4 rounded-xl bg-muted/30 border">
+                 <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-2xl border-2 border-primary/20">
+                    {studentDetails.name.charAt(0)}
+                 </div>
+                 <div className="space-y-1">
+                    <h2 className="text-xl font-bold">{studentDetails.name}</h2>
+                    <p className="text-muted-foreground flex items-center gap-2"><MapPin size={14} /> {studentDetails.address}</p>
+                    <Badge className="mt-1">{studentDetails.is_active ? 'Active Resident' : 'Inactive'}</Badge>
+                 </div>
               </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Personal & Contact */}
+                <Card className="shadow-none border bg-transparent">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                       <Buildings size={16} className="text-blue-500" /> Room & Facilities
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                     <DetailRow label="Building" value={studentDetails.building_name || 'Not Allocated'} />
+                     <DetailRow label="Floor" value={studentDetails.floor_no ? `Floor ${studentDetails.floor_no}` : '-'} />
+                     <DetailRow label="Room Number" value={studentDetails.room_number || '-'} />
+                     <DetailRow label="Admission Date" value={formatDate(studentDetails.admission_date)} />
+                  </CardContent>
+                </Card>
+
+                <Card className="shadow-none border bg-transparent">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                       <CurrencyInr size={16} className="text-green-500" /> Rent & Dues
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                     <DetailRow label="Monthly Rent" value={`₹${studentDetails.rent_amount || studentDetails.monthly_fee || 5000}`} />
+                     <DetailRow label="Last Payment" value={studentDetails.last_payment_date} icon={<CreditCard size={14} />} />
+                     <DetailRow label="Last Absent" value={studentDetails.last_absent_date} icon={<CalendarX size={14} />} />
+                     <DetailRow label="Account Balance" value="₹0.00" />
+                  </CardContent>
+                </Card>
+
+                <Card className="shadow-none border bg-transparent">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                       <Plus size={16} className="text-orange-500" /> Contact Info
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                     <DetailRow label="Email" value={studentDetails.email} />
+                     <DetailRow label="Mobile" value={studentDetails.mobile} />
+                     <DetailRow label="College ID" value={studentDetails.college_id || '-'} />
+                     <DetailRow label="Aadhar" value={studentDetails.aadhar_number || '-'} />
+                  </CardContent>
+                </Card>
+
+                <Card className="shadow-none border bg-transparent">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                       <Plus size={16} className="text-purple-500" /> Guardian Details
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                     <DetailRow label="Guardian Name" value={studentDetails.parent_name} />
+                     <DetailRow label="Guardian Mobile" value={studentDetails.parent_mobile} />
+                  </CardContent>
+                </Card>
+              </div>
+
+              {studentDetails.gov_id_url && (
+                <div className="p-4 border rounded-xl">
+                   <p className="label-overline mb-2">Government ID Document</p>
+                   <a 
+                    href={studentDetails.gov_id_url} 
+                    target="_blank" 
+                    rel="noreferrer"
+                    className="text-primary hover:underline flex items-center gap-2"
+                   >
+                     <IdentificationCard size={18} /> View Document
+                   </a>
+                </div>
+              )}
             </div>
           )}
+          <DialogFooter>
+             <Button variant="outline" onClick={() => setShowViewModal(false)}>Close</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+function DetailRow({ label, value, icon }) {
+  return (
+    <div className="flex justify-between items-center text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-medium flex items-center gap-1">
+        {icon} {value}
+      </span>
     </div>
   );
 }

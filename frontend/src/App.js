@@ -14,12 +14,16 @@ import Leaves from './pages/Leaves';
 import Buildings from './pages/Buildings';
 import PaymentDashboard from './pages/PaymentDashboard';
 import ChangePassword from './pages/ChangePassword';
+import Staff from './pages/Staff';
+import Roles from './pages/Roles';
+import Terms from './pages/Terms';
 // Student Pages
 import StudentProfile from './pages/student/StudentProfile';
 import StudentMessMenu from './pages/student/StudentMessMenu';
 import StudentAttendance from './pages/student/StudentAttendance';
 import StudentLeaves from './pages/student/StudentLeaves';
 import StudentPayments from './pages/student/StudentPayments';
+import StudentTerms from './pages/student/StudentTerms';
 import './App.css';
 
 // Protected Route Component for Admin
@@ -203,14 +207,6 @@ function AppRoutes() {
         }
       />
       <Route
-        path="/fees"
-        element={
-          <AdminRoute>
-            <Fees />
-          </AdminRoute>
-        }
-      />
-      <Route
         path="/attendance"
         element={
           <AdminRoute>
@@ -243,10 +239,26 @@ function AppRoutes() {
         }
       />
       <Route
-        path="/payments"
+        path="/staff"
         element={
           <AdminRoute>
-            <PaymentDashboard />
+            <Staff />
+          </AdminRoute>
+        }
+      />
+      <Route
+        path="/roles"
+        element={
+          <AdminRoute>
+            <Roles />
+          </AdminRoute>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <AdminRoute>
+            <Terms />
           </AdminRoute>
         }
       />
@@ -285,10 +297,10 @@ function AppRoutes() {
         }
       />
       <Route
-        path="/student/payments"
+        path="/student/terms"
         element={
           <StudentRoute>
-            <StudentPayments />
+            <StudentTerms />
           </StudentRoute>
         }
       />

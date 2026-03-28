@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { seedAPI } from '../lib/api';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -14,7 +13,6 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [seeding, setSeeding] = useState(false);
   const { login, user } = useAuth();
   const navigate = useNavigate();
 
@@ -43,26 +41,6 @@ export default function Login() {
     }
   };
 
-  const handleSeedData = async () => {
-    setSeeding(true);
-    try {
-      const response = await seedAPI.seed();
-      toast.success(response.data.message);
-      if (response.data.admin_credentials) {
-        setEmail(response.data.admin_credentials.email);
-        setPassword(response.data.admin_credentials.password);
-      }
-    } catch (error) {
-      if (error.response?.data?.detail) {
-        toast.info(error.response.data.detail);
-      } else {
-        toast.error('Failed to seed data');
-      }
-    } finally {
-      setSeeding(false);
-    }
-  };
-
   return (
     <div className="login-container" data-testid="login-page">
       {/* Background Image Side */}
@@ -74,7 +52,7 @@ export default function Login() {
       >
         <div className="h-full w-full bg-gradient-to-br from-primary/80 to-primary/40 flex items-end p-12">
           <div className="text-white">
-            <h2 className="font-heading text-4xl font-bold mb-4">Hostel Management System</h2>
+            <h2 className="font-heading text-4xl font-bold mb-4">Sai Residency Hostel</h2>
             <p className="text-lg opacity-90 max-w-md">
               Streamline your hostel operations with our comprehensive management solution
             </p>
@@ -90,8 +68,8 @@ export default function Login() {
               <Buildings className="w-7 h-7 text-primary-foreground" weight="bold" />
             </div>
             <div>
-              <h1 className="font-heading text-2xl font-bold tracking-tight">HMS</h1>
-              <p className="text-sm text-muted-foreground">Hostel Management System</p>
+              <h1 className="font-heading text-2xl font-bold tracking-tight">Sai Residency</h1>
+              <p className="text-sm text-muted-foreground">Premium Hostel Living</p>
             </div>
           </div>
 
@@ -107,7 +85,7 @@ export default function Login() {
                   <Input
                     id="email"
                     type="email"
-                    placeholder="admin@hms.com"
+                    placeholder="your@email.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     data-testid="email-input"
@@ -147,30 +125,6 @@ export default function Login() {
                   Sign In
                 </Button>
               </form>
-
-              <div className="mt-6 pt-6 border-t border-border">
-                <p className="text-sm text-muted-foreground text-center mb-4">
-                  First time? Click below to setup demo data
-                </p>
-                <Button 
-                  variant="outline" 
-                  className="w-full rounded-full"
-                  onClick={handleSeedData}
-                  disabled={seeding}
-                  data-testid="seed-btn"
-                >
-                  {seeding ? (
-                    <Spinner className="animate-spin mr-2" size={18} />
-                  ) : null}
-                  Initialize Demo Data
-                </Button>
-              </div>
-
-              <div className="mt-6 p-4 bg-muted rounded-lg">
-                <p className="label-overline mb-2">Demo Credentials</p>
-                <p className="text-sm"><strong>Admin:</strong> admin@hms.com / admin123</p>
-                <p className="text-sm"><strong>Student:</strong> rahul@student.com / student123</p>
-              </div>
             </CardContent>
           </Card>
         </div>

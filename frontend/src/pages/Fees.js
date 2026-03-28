@@ -37,7 +37,7 @@ import { Plus, Lightning, CurrencyInr, Spinner, Check, Warning } from '@phosphor
 const ELECTRICITY_RATE = 13;
 
 export default function Fees() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
   const [fees, setFees] = useState([]);
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -175,7 +175,7 @@ export default function Fees() {
           <h1 className="font-heading text-2xl font-bold">Fee Management</h1>
           <p className="text-muted-foreground">Manage invoices and payments</p>
         </div>
-        {isAdmin() && (
+        {hasPermission('manage_fees') && (
           <div className="flex gap-2">
             <Button 
               variant="outline"
@@ -295,7 +295,7 @@ export default function Fees() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    {fee.status !== 'paid' && (
+                    {fee.status !== 'paid' && hasPermission('record_payments') && (
                       <Button 
                         variant="outline" 
                         size="sm"

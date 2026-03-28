@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { studentDashboardAPI, authAPI } from '../../lib/api';
+import { studentDashboardAPI, authAPI, termsAPI } from '../../lib/api';
 import { formatCurrency, formatDate } from '../../lib/utils';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/ui/button';
@@ -38,8 +38,31 @@ import {
   Buildings,
   Spinner,
   Eye,
-  EyeSlash
+  EyeSlash,
+  ClipboardText
 } from '@phosphor-icons/react';
+
+const TermsContent = () => {
+  const [terms, setTerms] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchTerms = async () => {
+      try {
+        const response = await termsAPI.get();
+        setTerms(response.data);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchTerms();
+  }, []);
+
+  if (loading) return <Spinner className="animate-spin mx-auto" size={24} />;
+  return <div className="whitespace-pre-wrap text-sm leading-relaxed">{terms?.content || 'No terms found.'}</div>;
+};
 
 export default function StudentProfile() {
   const { user, updateUser } = useAuth();
@@ -152,10 +175,11 @@ export default function StudentProfile() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="details" data-testid="tab-details">Personal Details</TabsTrigger>
           <TabsTrigger value="room" data-testid="tab-room">Room Details</TabsTrigger>
           <TabsTrigger value="payments" data-testid="tab-payments">Payment History</TabsTrigger>
+          <TabsTrigger value="terms" data-testid="tab-terms">Terms & Conditions</TabsTrigger>
         </TabsList>
 
         {/* Personal Details Tab */}
@@ -371,48 +395,63 @@ export default function StudentProfile() {
           </div>
 
           {/* Fee History Table */}
-          <Card className="table-container" data-testid="fees-table">
-            <CardHeader>
-              <CardTitle className="text-lg">Fee History</CardTitle>
-            </CardHeader>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Amount</TableHead>
-                  <TableHead>Due Date</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {fees?.length === 0 ? (
+            <Card className="table-container" data-testid="fees-table">
+              <CardHeader>
+                <CardTitle className="text-lg">Fee History</CardTitle>
+              </CardHeader>
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">
-                      No fee records found
-                    </TableCell>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Amount</TableHead>
+                    <TableHead>Due Date</TableHead>
+                    <TableHead>Status</TableHead>
                   </TableRow>
-                ) : (
-                  fees?.map((fee) => (
-                    <TableRow key={fee.id}>
-                      <TableCell className="font-medium capitalize">{fee.fee_type}</TableCell>
-                      <TableCell>{formatCurrency(fee.amount)}</TableCell>
-                      <TableCell>{formatDate(fee.due_date)}</TableCell>
-                      <TableCell>
-                        <Badge className={
-                          fee.status === 'paid' ? 'badge-success' :
-                          fee.status === 'overdue' ? 'badge-danger' : 'badge-warning'
-                        }>
-                          {fee.status}
-                        </Badge>
+                </TableHeader>
+                <TableBody>
+                  {fees?.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">
+                        No fee records found
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
-      </Tabs>
+                  ) : (
+                    fees?.map((fee) => (
+                      <TableRow key={fee.id}>
+                        <TableCell className="font-medium capitalize">{fee.fee_type}</TableCell>
+                        <TableCell>{formatCurrency(fee.amount)}</TableCell>
+                        <TableCell>{formatDate(fee.due_date)}</TableCell>
+                        <TableCell>
+                          <Badge className={
+                            fee.status === 'paid' ? 'badge-success' :
+                            fee.status === 'overdue' ? 'badge-danger' : 'badge-warning'
+                          }>
+                            {fee.status}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </Card>
+          </TabsContent>
+
+          {/* Terms & Conditions Tab */}
+          <TabsContent value="terms" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <ClipboardText size={18} />
+                  Terms & Conditions
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <TermsContent />
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
 
       {/* Change Password Modal */}
       <Dialog open={showPasswordModal} onOpenChange={setShowPasswordModal}>

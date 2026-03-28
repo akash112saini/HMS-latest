@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || 'http://localhost:8000';
 const API_BASE = `${BACKEND_URL}/api`;
 
 // Create axios instance with default config
@@ -145,6 +145,28 @@ export const paymentsAPI = {
   getStudentHistory: (studentId) => api.get(`/payments/student/${studentId}/history`),
   getArchive: (params) => api.get('/payments/archive', { params }),
   recordPayment: (data) => api.post('/payments/record', data),
+};
+
+// Users / Staff Management API (Admin)
+export const usersAPI = {
+  getUsers: () => api.get('/users'),
+  createUser: (data) => api.post('/users', data),
+  updateUser: (id, data) => api.put(`/users/${id}`, data),
+  deleteUser: (id) => api.delete(`/users/${id}`),
+};
+
+// Roles Management API (Admin)
+export const rolesAPI = {
+  getRoles: () => api.get('/roles'),
+  createRole: (data) => api.post('/roles', data),
+  updateRole: (id, data) => api.put(`/roles/${id}`, data),
+  deleteRole: (id) => api.delete(`/roles/${id}`),
+};
+
+// Terms & Conditions API
+export const termsAPI = {
+  get: () => api.get('/terms'),
+  update: (data) => api.put('/terms', data),
 };
 
 export default api;

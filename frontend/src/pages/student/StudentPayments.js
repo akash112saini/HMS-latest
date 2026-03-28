@@ -62,7 +62,7 @@ export default function StudentPayments() {
     );
   }
 
-  const { current_month, next_due, payment_history, total_paid, monthly_fee, due_day } = data;
+  const { current_month, next_due, payment_history, due_payments, outstanding_balance, total_paid, monthly_fee, due_day } = data;
   const daysRemaining = next_due?.days_remaining ?? 0;
   const isOverdue = daysRemaining < 0;
   const isDueToday = daysRemaining === 0;
@@ -71,9 +71,16 @@ export default function StudentPayments() {
   return (
     <div className="space-y-6" data-testid="student-payments-page">
       {/* Header */}
-      <div>
-        <h1 className="font-heading text-2xl font-bold">Payments</h1>
-        <p className="text-muted-foreground">View your payment status and history</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-2xl font-bold">Payments</h1>
+          <p className="text-muted-foreground">View your payment status and history</p>
+        </div>
+        {outstanding_balance > 0 && (
+          <Badge className="bg-red-100 text-red-700 border-red-200 px-4 py-1 text-sm font-semibold">
+            Outstanding: {formatCurrency(outstanding_balance)}
+          </Badge>
+        )}
       </div>
 
       {/* Payment Due Countdown Card */}
@@ -179,7 +186,7 @@ export default function StudentPayments() {
       </Card>
 
       {/* Payment Info Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <Card className="stat-card" data-testid="monthly-fee-card">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -202,7 +209,7 @@ export default function StudentPayments() {
               <div>
                 <p className="label-overline">Due Day</p>
                 <p className="text-xl font-bold">
-                  {due_day}<sup className="text-xs">th</sup> of each month
+                  {due_day}<sup className="text-xs">th</sup>
                 </p>
               </div>
             </div>
@@ -221,20 +228,56 @@ export default function StudentPayments() {
             </div>
           </CardContent>
         </Card>
+        <Card className="stat-card border-red-200" data-testid="outstanding-balance-card">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-red-50 flex items-center justify-center">
+                <Warning size={20} className="text-red-600" />
+              </div>
+              <div>
+                <p className="label-overline">Outstanding</p>
+                <p className="text-xl font-bold text-red-600">{formatCurrency(outstanding_balance || 0)}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Next Due Date */}
-      <Card data-testid="next-due-card">
-        <CardContent className="p-4 flex items-center gap-4">
-          <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center">
-            <Calendar size={20} className="text-muted-foreground" />
-          </div>
-          <div>
-            <p className="label-overline">Next Due Date</p>
-            <p className="font-semibold">{formatDate(next_due?.date)}</p>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Due Payments Section */}
+      {due_payments?.length > 0 && (
+        <Card className="table-container border-red-100" data-testid="due-payments-table">
+          <CardHeader className="bg-red-50/50">
+            <CardTitle className="text-lg flex items-center gap-2 text-red-700">
+              <Warning size={18} />
+              Pending & Overdue Fees
+            </CardTitle>
+          </CardHeader>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Type</TableHead>
+                <TableHead>Amount</TableHead>
+                <TableHead>Due Date</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {due_payments.map((fee) => (
+                <TableRow key={fee.id}>
+                  <TableCell className="font-medium capitalize">{fee.fee_type}</TableCell>
+                  <TableCell className="text-red-600 font-semibold">{formatCurrency(fee.amount)}</TableCell>
+                  <TableCell>{formatDate(fee.due_date)}</TableCell>
+                  <TableCell>
+                    <Badge className={fee.status === 'overdue' ? 'badge-danger' : 'badge-warning'}>
+                      {fee.status}
+                    </Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      )}
 
       {/* Payment History */}
       <Card className="table-container" data-testid="payment-history-table">
@@ -248,7 +291,7 @@ export default function StudentPayments() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Month</TableHead>
+                <TableHead>Month/Reference</TableHead>
                 <TableHead>Amount</TableHead>
                 <TableHead>Date Paid</TableHead>
                 <TableHead>Method</TableHead>
@@ -266,13 +309,13 @@ export default function StudentPayments() {
                 payment_history.map((payment, idx) => (
                   <TableRow key={payment.id || idx}>
                     <TableCell className="font-medium">
-                      {MONTHS[(payment.for_month || 1) - 1]} {payment.for_year}
+                      {payment.for_month ? `${MONTHS[payment.for_month - 1]} ${payment.for_year}` : payment.remarks || 'Payment'}
                     </TableCell>
-                    <TableCell>{formatCurrency(payment.amount)}</TableCell>
+                    <TableCell className="text-green-600 font-medium">{formatCurrency(payment.amount)}</TableCell>
                     <TableCell>{formatDate(payment.payment_date)}</TableCell>
                     <TableCell className="capitalize">{payment.payment_method}</TableCell>
                     <TableCell>
-                      <Badge className="bg-green-100 text-green-700 border-green-200">
+                      <Badge className="badge-success">
                         <Check size={14} className="mr-1" />
                         {payment.status}
                       </Badge>

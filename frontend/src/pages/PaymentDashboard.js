@@ -55,7 +55,7 @@ const MONTHS = [
 ];
 
 export default function PaymentDashboard() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('current');
@@ -206,7 +206,7 @@ export default function PaymentDashboard() {
           <h1 className="font-heading text-2xl font-bold">Payment Dashboard</h1>
           <p className="text-muted-foreground">{month_name} {current_year} - Monthly Payment Tracking</p>
         </div>
-        {isAdmin() && (
+        {hasPermission('record_payments') && (
           <Button 
             onClick={() => setShowPaymentModal(true)}
             className="rounded-full"
@@ -409,7 +409,7 @@ export default function PaymentDashboard() {
                             >
                               <Eye size={18} />
                             </Button>
-                            {student.status !== 'paid' && (
+                            {student.status !== 'paid' && hasPermission('record_payments') && (
                               <Button 
                                 variant="outline" 
                                 size="sm"

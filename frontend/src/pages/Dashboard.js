@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { dashboardAPI, attendanceAPI } from '../lib/api';
 import { formatCurrency } from '../lib/utils';
+import { useAuth } from '../context/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
 import { Skeleton } from '../components/ui/skeleton';
@@ -17,19 +18,23 @@ import {
 } from '@phosphor-icons/react';
 
 export default function Dashboard() {
+  const { hasPermission } = useAuth();
   const [stats, setStats] = useState(null);
   const [attendanceReport, setAttendanceReport] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchDashboardData();
+    const interval = setInterval(fetchDashboardData, 30000); // Polling every 30s
+    return () => clearInterval(interval);
   }, []);
 
   const fetchDashboardData = async () => {
     try {
+      const today = new Date().toISOString().split('T')[0];
       const [statsRes, attendanceRes] = await Promise.all([
         dashboardAPI.getStats(),
-        attendanceAPI.getReport(),
+        attendanceAPI.getReport(today),
       ]);
       setStats(statsRes.data);
       setAttendanceReport(attendanceRes.data);
@@ -106,33 +111,32 @@ export default function Dashboard() {
     <div className="space-y-8" data-testid="dashboard-page">
       {/* Stats Grid */}
       <div className="stats-grid">
-        <StatCard
-          title="Total Students"
-          value={stats?.total_students || 0}
-          subtitle="Active registrations"
-          icon={Users}
-        />
-        <StatCard
-          title="Room Occupancy"
-          value={`${stats?.occupancy_rate || 0}%`}
-          subtitle={`${stats?.occupied_rooms || 0} of ${stats?.total_rooms || 0} rooms`}
-          icon={Door}
-          color="success"
-        />
-        <StatCard
-          title="Pending Fees"
-          value={formatCurrency(stats?.total_pending_amount || 0)}
-          subtitle={`${stats?.pending_fees_count || 0} invoices pending`}
-          icon={CurrencyInr}
-          color="warning"
-        />
-        <StatCard
-          title="Today's Attendance"
-          value={`${stats?.attendance_rate || 0}%`}
-          subtitle={`${stats?.present_today || 0} present today`}
-          icon={Calendar}
-          color="primary"
-        />
+        {hasPermission('view_students') && (
+          <StatCard
+            title="Total Students"
+            value={stats?.total_students || 0}
+            subtitle="Active registrations"
+            icon={Users}
+          />
+        )}
+        {hasPermission('view_rooms') && (
+          <StatCard
+            title="Room Occupancy"
+            value={`${stats?.occupancy_rate || 0}%`}
+            subtitle={`${stats?.occupied_rooms || 0} of ${stats?.total_rooms || 0} rooms`}
+            icon={Door}
+            color="success"
+          />
+        )}
+        {hasPermission('view_attendance') && (
+          <StatCard
+            title="Today's Attendance"
+            value={`${stats?.attendance_rate || 0}%`}
+            subtitle={`${stats?.present_today || 0} present today`}
+            icon={Calendar}
+            color="primary"
+          />
+        )}
       </div>
 
       {/* Alerts & Quick Actions */}
@@ -146,22 +150,7 @@ export default function Dashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {stats?.overdue_fees_count > 0 && (
-              <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg border border-red-100">
-                <div className="flex items-center gap-3">
-                  <div className="status-dot danger" />
-                  <div>
-                    <p className="font-medium text-red-900">{stats.overdue_fees_count} Overdue Fees</p>
-                    <p className="text-sm text-red-700">{formatCurrency(stats.total_overdue_amount)} pending</p>
-                  </div>
-                </div>
-                <Link to="/fees">
-                  <Badge variant="outline" className="border-red-200 text-red-700">View</Badge>
-                </Link>
-              </div>
-            )}
-
-            {stats?.pending_leaves > 0 && (
+            {stats?.pending_leaves > 0 && hasPermission('manage_leaves') && (
               <div className="flex items-center justify-between p-3 bg-amber-50 rounded-lg border border-amber-100">
                 <div className="flex items-center gap-3">
                   <div className="status-dot warning" />
@@ -176,7 +165,7 @@ export default function Dashboard() {
               </div>
             )}
 
-            {stats?.available_rooms > 0 && (
+            {stats?.available_rooms > 0 && hasPermission('allocate_rooms') && (
               <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg border border-green-100">
                 <div className="flex items-center gap-3">
                   <div className="status-dot success" />
@@ -205,36 +194,28 @@ export default function Dashboard() {
             <CardTitle className="font-heading">Quick Actions</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <QuickAction
-              to="/students"
-              label="Add Student"
-              icon={Users}
-              description="Register new student"
-            />
-            <QuickAction
-              to="/fees"
-              label="Generate Invoice"
-              icon={CurrencyInr}
-              description="Create fee invoice"
-            />
-            <QuickAction
-              to="/attendance"
-              label="Mark Attendance"
-              icon={Calendar}
-              description="Record daily attendance"
-            />
-            <QuickAction
-              to="/leaves"
-              label="Manage Leaves"
-              icon={ClipboardText}
-              description="Review leave requests"
-            />
+            {hasPermission('create_students') && (
+              <QuickAction
+                to="/students"
+                label="Add Student"
+                icon={Users}
+                description="Register new student"
+              />
+            )}
+            {hasPermission('manage_leaves') && (
+              <QuickAction
+                to="/leaves"
+                label="Manage Leaves"
+                icon={ClipboardText}
+                description="Review leave requests"
+              />
+            )}
           </CardContent>
         </Card>
       </div>
 
       {/* Attendance Overview */}
-      {attendanceReport && (
+      {attendanceReport && hasPermission('view_attendance') && (
         <Card className="animate-fade-in stagger-3" data-testid="attendance-overview">
           <CardHeader>
             <CardTitle className="font-heading">Today's Attendance Overview</CardTitle>

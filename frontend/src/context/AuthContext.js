@@ -52,6 +52,11 @@ export const AuthProvider = ({ children }) => {
   const isAdmin = () => user?.role === 'admin';
   const isStudent = () => user?.role === 'student';
   const needsPasswordChange = () => user?.force_password_change === true;
+  const hasPermission = (permission) => {
+    if (isAdmin()) return true;
+    if (!user?.permissions) return false;
+    return user.permissions.includes(permission) || user.permissions.includes('all');
+  };
 
   return (
     <AuthContext.Provider value={{ 
@@ -62,7 +67,8 @@ export const AuthProvider = ({ children }) => {
       updateUser,
       isAdmin, 
       isStudent,
-      needsPasswordChange 
+      needsPasswordChange,
+      hasPermission
     }}>
       {children}
     </AuthContext.Provider>

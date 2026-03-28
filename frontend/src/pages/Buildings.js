@@ -32,7 +32,7 @@ import { toast } from 'sonner';
 import { Plus, Buildings, Pencil, Trash, Spinner } from '@phosphor-icons/react';
 
 export default function BuildingsPage() {
-  const { isAdmin } = useAuth();
+  const { hasPermission } = useAuth();
   const [buildings, setBuildings] = useState([]);
   const [floors, setFloors] = useState({});
   const [loading, setLoading] = useState(true);
@@ -178,7 +178,7 @@ export default function BuildingsPage() {
           <h1 className="font-heading text-2xl font-bold">Buildings & Floors</h1>
           <p className="text-muted-foreground">Manage hostel buildings and floor structure</p>
         </div>
-        {isAdmin() && (
+        {hasPermission('manage_buildings') && (
           <Button 
             onClick={() => { resetBuildingForm(); setShowBuildingModal(true); }}
             className="rounded-full"
@@ -199,7 +199,7 @@ export default function BuildingsPage() {
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
             <Buildings size={48} className="mx-auto mb-4 opacity-50" />
-            <p>No buildings found. {isAdmin() && 'Click "Add Building" to create one.'}</p>
+            <p>No buildings found. {hasPermission('manage_buildings') && 'Click "Add Building" to create one.'}</p>
           </CardContent>
         </Card>
       ) : (
@@ -226,7 +226,7 @@ export default function BuildingsPage() {
               <AccordionContent className="px-6 pb-4">
                 <div className="space-y-4">
                   {/* Building Actions */}
-                  {isAdmin() && (
+                  {hasPermission('manage_buildings') && (
                     <div className="flex gap-2">
                       <Button 
                         variant="outline" 
